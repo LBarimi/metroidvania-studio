@@ -233,8 +233,17 @@ internal static partial class Program
         if (record == null) { if (health != null) throw new InvalidOperationException("Server has no matching launcher record; use its original launcher."); return; }
         if (record.Port != options.Port || !SamePath(record.ProjectPath, options.Project)) throw new InvalidOperationException("The recorded server belongs to a different workspace; nothing was stopped.");
         using var process = GetProcess(record.Pid);
-        if (process == null && health == null) { File.Delete(options.Record); return; }
-        if (health == null) throw new InvalidOperationException("The server session could not be verified. It was left running to preserve edits.");
+        if (health == null)
+        {
+            // Windows exposes a stable creation time, so a recycled PID is equivalent
+            // to a dead process. Unix start times can drift without a process change.
+            if (process == null || (OperatingSystem.IsWindows() && process.StartTime.ToUniversalTime() != record.ProcessStartUtc.ToUniversalTime()))
+            {
+                File.Delete(options.Record);
+                return;
+            }
+            throw new InvalidOperationException("The server session could not be verified. It was left running to preserve edits.");
+        }
         AssertWorkspace(options, health); record = VerifyOwner(options, record, health);
         using var request = new HttpRequestMessage(HttpMethod.Post, options.Url + "api/shutdown") { Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json") };
         request.Headers.Add("X-Metroidvania-Studio-Instance", record.InstanceId);

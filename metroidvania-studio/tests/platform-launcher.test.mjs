@@ -213,6 +213,27 @@ test('platform launcher preserves ownership, builds and pending edits', { timeou
       } finally { writeFileSync(sessionPath, original); }
     });
 
+    await context.test('Windows recovers a closed port with a recycled PID while preserving a live record',
+      { skip: process.platform !== 'win32' }, async () => {
+        const current = await jsonRequest(port, '/api/health');
+        const unusedPort = await availablePort();
+        const unusedRecord = path.join(path.dirname(sessionPath), `server-${unusedPort}.json`);
+        const live = { ...readJson(sessionPath), port: unusedPort, projectPath: otherWorkspace };
+        writeJson(unusedRecord, live);
+        const blocked = await expectFailure('run', [], unusedPort, otherWorkspace);
+        assert.match(blocked.output, /server session could not be verified/);
+        assert.deepEqual(readJson(unusedRecord), live);
+
+        writeJson(unusedRecord, { ...live, processStartUtc: '2000-01-01T00:00:00.0000000Z' });
+        const recovered = await start([], unusedPort, otherWorkspace);
+        assert.notEqual(recovered.processId, current.processId);
+        assert.equal(readJson(unusedRecord).pid, recovered.processId);
+        const stopped = await invoke(argumentsFor('stop', [], unusedPort, otherWorkspace));
+        assert.equal(stopped.code, 0, stopped.output);
+        owned.delete(unusedPort);
+        await assertUnchanged(current);
+      });
+
     await context.test('a second port cannot open the same writable workspace', async () => {
       const current = await jsonRequest(port, '/api/health');
       const secondPort = await availablePort();
