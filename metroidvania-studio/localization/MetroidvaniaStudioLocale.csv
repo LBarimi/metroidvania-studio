@@ -538,6 +538,11 @@ gameCameraTool,게임 카메라,Game camera,ゲームカメラ,游戏相机,遊�
 gameCameraHelp,흰색 박스 드래그: 게임 시야 이동 · 휠: 편집 화면 줌 · Esc: 카메라 도구 종료,Drag the white box to move the game view · Wheel: editor zoom · Esc: leave camera tool,白い枠をドラッグ: ゲーム視野を移動 · ホイール: 編集画面ズーム · Esc: 終了,拖动白框移动游戏视野 · 滚轮缩放编辑画面 · Esc 退出相机工具,拖曳白框移動遊戲視野 · 滾輪縮放編輯畫面 · Esc 結束攝影機工具,Тяните белую рамку для перемещения камеры · Колесо: масштаб редактора · Esc: выход
 gameCameraSmallRoom,방이 시야보다 좁은 방향으로는 카메라가 이동하지 않습니다. 흰 테두리는 방 안쪽에만 표시되며 Game Preview의 해상도는 유지됩니다.,Movement is locked on axes smaller than the camera · Box clipped to room · Game Preview keeps its resolution,視野より小さい軸は移動固定 · 枠は部屋内のみ表示 · Game Preview の解像度は維持,房间较小的轴固定移动 · 白框裁剪到房间内 · Game Preview 保持原分辨率,房間較小的軸固定移動 · 白框裁切至房間內 · Game Preview 保持原解析度,Малая ось комнаты фиксирована · Рамка ограничена комнатой · Разрешение Game Preview сохраняется
 roomFitResolution,해상도에 맞추기,Fit to resolution,解像度に合わせる,适应分辨率,配合解析度,Подогнать под разрешение
+roomRandomizeSection,타일 재생성,Tile regeneration,タイルの再生成,图块重新生成,圖塊重新產生,Генерация тайлов
+roomRandomizeRandom,랜덤,Random,ランダム,随机,隨機,Случайно
+roomRandomizeLadderCount,사다리 개수,Ladder count,はしごの数,梯子数量,梯子數量,Число лестниц
+roomRandomizeInvalidLadderCount,사다리 개수는 0 이상의 정수로 입력하세요.,Enter a whole number of ladders from zero up.,はしごの数には0以上の整数を入力してください。,请输入大于或等于 0 的整数作为梯子数量。,請輸入大於或等於 0 的整數作為梯子數量。,Введите целое число лестниц от нуля.
+roomRandomizeLadderFallback,선택한 방에 지정한 수의 사다리를 배치할 수 없어 랜덤으로 재생성했습니다.,The requested ladder count did not fit the selected rooms. Regenerated with a random count.,指定した数のはしごを配置できなかったためランダムな数で再生成しました。,所选房间无法容纳指定数量的梯子。已使用随机数量重新生成。,所選房間無法容納指定數量的梯子。已使用隨機數量重新產生。,Указанное число лестниц не подходит для выбранных комнат. Использовано случайное число.
 roomRandomizeTiles,선택한 방 타일 재생성,Randomize selected room tiles,選択した部屋のタイルを再生成,重新生成所选房间的图块,重新產生所選房間的圖塊,Пересоздать тайлы выбранных комнат
 roomRandomizeHint,기존 출입구를 유지하며 선택한 방의 전경 지형을 무작위로 바꿉니다.,Generate new foreground terrain in the selected rooms while keeping their entrances.,出入口を維持したまま選択した部屋の前景地形をランダムに再生成します。,随机重新生成所选房间的前景地形并保留出入口。,隨機重新產生所選房間的前景地形並保留出入口。,Случайно меняет рельеф переднего плана в выбранных комнатах и сохраняет входы.
 roomRandomizeNeedSelection,타일을 재생성할 방을 선택하세요.,Select a room to randomize its tiles.,タイルを再生成する部屋を選択してください。,请选择要重新生成图块的房间。,請選取要重新產生圖塊的房間。,Выберите комнату для генерации тайлов.

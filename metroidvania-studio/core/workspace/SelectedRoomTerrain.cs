@@ -7,9 +7,11 @@ namespace MetroidvaniaStudio;
 
 public static partial class MapTilemapGenerator
 {
-    public static void RandomizeSelected(MapDocument map, IReadOnlySet<string> selected,
-        IReadOnlyDictionary<string, TerrainTileSet> materials, int seed)
+    /// <returns>Whether the requested ladder count fit every selected room.</returns>
+    public static bool RandomizeSelected(MapDocument map, IReadOnlySet<string> selected,
+        IReadOnlyDictionary<string, TerrainTileSet> materials, int seed, int? ladderCount = null)
     {
+        if (ladderCount < 0) throw new ArgumentException("@roomRandomizeInvalidLadderCount");
         var targets = map.rooms.Where(room => selected.Contains(room.id)).ToArray();
         if (targets.Length == 0) throw new InvalidOperationException("@roomRandomizeNeedSelection");
         if (targets.Any(room => room.locked || !room.visible)) throw new InvalidOperationException("@roomRandomizeProtected");
@@ -35,6 +37,8 @@ public static partial class MapTilemapGenerator
         var protectedGroups = map.layerGroups.Where(g => g.layer == MapLayer.ForegroundTiles)
             .Where(g => groupIndex.Access(g.id, "") is { Locked: true } or { Visible: false }).Select(g => g.id).ToHashSet();
         var random = new MapMinimapGenerator.LayoutRandom(seed);
+        var adjusted = new List<(MapRoom Room, List<MapCell> Foreground)>();
+        bool fits = true;
         foreach (var room in targets)
         {
             var openings = GetEntrances(room.id);
@@ -49,7 +53,79 @@ public static partial class MapTilemapGenerator
             else
                 openings.PaintNarrowRoom(roomRandom, terrain.AssetId);
             openings.Finish(terrain.AssetId, previous, protectedGroups);
+            if (ladderCount is int count && fits)
+            {
+                var foreground = AdjustLadderCount(room, count, protectedGroups, roomRandom);
+                fits = foreground != null;
+                if (fits) adjusted.Add((room, foreground));
+                else adjusted.Clear();
+            }
         }
+        // If any room cannot fit the request, use the generated layouts for the entire selection.
+        foreach (var (room, foreground) in adjusted) room.foreground = foreground;
+        return fits;
+    }
+
+    private readonly record struct LadderRun(int X, int Bottom, int Top, bool Protected)
+    {
+        internal int Length => Top - Bottom + 1;
+    }
+
+    private static List<MapCell> AdjustLadderCount(MapRoom room, int count, HashSet<string> protectedGroups,
+        MapMinimapGenerator.LayoutRandom random)
+    {
+        var cells = room.foreground.ToDictionary(cell => (cell.x, cell.y));
+        var runs = new List<LadderRun>();
+        foreach (var column in room.foreground.Where(cell => cell.material == Ladder).GroupBy(cell => cell.x))
+        {
+            int bottom = -1, top = -1;
+            bool locked = false;
+            foreach (var cell in column.OrderBy(cell => cell.y))
+            {
+                if (bottom < 0 || cell.y > top + 1)
+                {
+                    if (bottom >= 0) runs.Add(new LadderRun(column.Key, bottom, top, locked));
+                    bottom = cell.y;
+                    locked = false;
+                }
+                top = cell.y;
+                locked |= protectedGroups.Contains(cell.groupId);
+            }
+            runs.Add(new LadderRun(column.Key, bottom, top, locked));
+        }
+        if (count < runs.Count(run => run.Protected) || count > runs.Count + Math.Max(0, room.width - 2)) return null;
+        if (count == runs.Count) return room.foreground;
+        if (count < runs.Count)
+        {
+            foreach (var run in runs.OrderByDescending(run => run.Protected).ThenByDescending(run => run.Length).Skip(count))
+            {
+                // One-way ledges two tiles apart let the player ascend or drop through
+                // the old climbing lane. Keep the top of the run clear for its landing.
+                for (int y = run.Bottom; y <= run.Top; y++) cells.Remove((run.X, y));
+                for (int y = run.Top - 1; y >= run.Bottom; y -= 2)
+                    cells[(run.X, y)] = new MapCell { x = run.X, y = y, material = Floor };
+            }
+            return cells.Values.ToList();
+        }
+
+        int remaining = count - runs.Count;
+        var occupiedColumns = runs.Select(run => run.X).ToHashSet();
+        var columns = Enumerable.Range(1, Math.Max(0, room.width - 2)).Where(x => !occupiedColumns.Contains(x)).ToArray();
+        random.Shuffle(columns);
+        foreach (int x in columns)
+        {
+            for (int y = 1; y < room.height - 2; y++)
+            {
+                // Start at a surface, with room for a two-tile actor. Leave the
+                // original collision and openings in place.
+                if (!cells.ContainsKey((x, y - 1)) || cells.ContainsKey((x, y)) || cells.ContainsKey((x, y + 1))) continue;
+                for (int rung = y; rung < Math.Min(room.height - 1, y + 5) && !cells.ContainsKey((x, rung)); rung++)
+                    cells[(x, rung)] = new MapCell { x = x, y = rung, material = Ladder };
+                if (--remaining == 0) return cells.Values.ToList();
+                break;
+            }
+        }
+        return null;
     }
 
     private static TerrainTileSet PickTerrain(MapRoom room, TerrainTileSet[] palettes, IReadOnlyDictionary<string, TerrainTileSet> materials)

@@ -70,9 +70,40 @@ try {
   assert.ok(await page.locator('#room-merge-action').isDisabled());
   await page.keyboard.down('Control'); await page.locator('#room-list button').filter({ hasText: /^B/ }).click(); await page.keyboard.up('Control');
   await until(s => s.selection.roomIds.length === 2);
-  await page.getByRole('button', { name: '선택한 방 타일 재생성' }).click();
+  const regeneration = page.locator('#room-tile-regeneration');
+  const randomSeed = regeneration.locator('#room-tile-seed-random');
+  const randomLadders = regeneration.locator('#room-tile-ladders-random');
+  const seed = regeneration.locator('#room-tile-seed');
+  const ladders = regeneration.locator('#room-tile-ladders');
+  const reroll = regeneration.getByRole('button', { name: '선택한 방 타일 재생성' });
+  assert.ok(await randomSeed.isChecked() && await randomLadders.isChecked());
+  assert.ok(await regeneration.evaluate(panel => {
+    const boxes = [...panel.querySelector('.tile-regeneration-fields').children].map(control => control.getBoundingClientRect());
+    return boxes[0].x === boxes[3].x && boxes[1].x === boxes[4].x && boxes[2].x === boxes[5].x &&
+      boxes[0].right <= boxes[1].x && boxes[1].right <= boxes[2].x && boxes[0].bottom <= boxes[3].y;
+  }), 'Both control rows are left aligned without overlapping.');
+  const firstSeed = await seed.inputValue();
+  await reroll.click();
   const rerolled = await until(s => s.document.rooms.every(room => room.foreground.length > 1));
+  assert.notEqual(await seed.inputValue(), firstSeed);
   assert.deepEqual(rerolled.document.rooms.map(room => room.objects), document.rooms.map(room => room.objects));
+  await page.locator('#map-canvas').focus(); await page.keyboard.press('Control+z');
+  await until(s => JSON.stringify(s.document) === before);
+
+  await randomSeed.uncheck(); await randomLadders.uncheck();
+  assert.equal(await seed.inputValue(), '0');
+  assert.equal(await ladders.inputValue(), '0');
+  await seed.fill('-45');
+  await reroll.click();
+  const manual = await until(s => JSON.stringify(s.document) !== before);
+  assert.equal(await seed.inputValue(), '-45');
+  assert.ok(manual.document.rooms.every(room => room.foreground.every(cell => cell.material !== 'traversal-ladder')));
+  await page.locator('#map-canvas').focus(); await page.keyboard.press('Control+z');
+  await until(s => JSON.stringify(s.document) === before);
+
+  await ladders.fill('9999'); await reroll.click();
+  await page.waitForFunction(() => document.querySelector('#room-tile-ladders-random')?.checked);
+  await until(s => JSON.stringify(s.document) !== before);
   await page.locator('#map-canvas').focus(); await page.keyboard.press('Control+z');
   await until(s => JSON.stringify(s.document) === before);
   await page.locator('#room-merge-selection').waitFor();
@@ -109,5 +140,5 @@ try {
   assert.equal(JSON.stringify((await state()).document), JSON.stringify(split.document), 'Crossing a portal rejects without losing content');
   await page.locator('#room-restructure-dialog .dialog-footer button').first().click();
   assert.deepEqual(errors, []);
-  console.log('PASS browser Ctrl-selection, merge menu and inspector, cancellation, drag-selection split, both layers, IDs, Undo/Redo and localized crossing-object rejection');
+  console.log('PASS browser Ctrl-selection, regeneration settings and fallback, merge/split actions and Undo/Redo');
 } finally { await browser.close(); }

@@ -50,6 +50,27 @@ internal static class TilemapGenerationTests
             result.foreground = original.foreground;
             if (MapJson.ToJson(original) != MapJson.ToJson(result)) throw new Exception("Randomization changed room metadata or portals.");
         }
+        var shaftMap = Generate("normal", count: 16, chips: ["16x32"]);
+        var shaftIds = shaftMap.rooms.Select(r => r.id).ToHashSet();
+        foreach (int count in new[] { 0, 2 })
+        {
+            var custom = shaftMap.Clone();
+            if (!MapTilemapGenerator.RandomizeSelected(custom, shaftIds, materials, 371, count))
+                throw new Exception($"A shaft should support {count} ladder runs.");
+            foreach (var room in custom.rooms)
+            {
+                var rungs = room.foreground.Where(c => c.material == MapTilemapGenerator.Ladder).Select(c => (c.x, c.y)).ToHashSet();
+                if (rungs.Count(p => !rungs.Contains((p.x, p.y - 1))) != count)
+                    throw new Exception($"Expected exactly {count} ladder runs in room {room.id}.");
+            }
+            CheckPassages(custom);
+        }
+        var randomLadders = shaftMap.Clone();
+        MapTilemapGenerator.RandomizeSelected(randomLadders, shaftIds, materials, -17);
+        var overLimit = shaftMap.Clone();
+        if (MapTilemapGenerator.RandomizeSelected(overLimit, shaftIds, materials, -17, int.MaxValue) ||
+            MapDocumentStore.Serialize(overLimit) != MapDocumentStore.Serialize(randomLadders))
+            throw new Exception("An impossible ladder count must use the random layout for the whole selection.");
         CheckPassages(hard);
         CheckPassages(Generate("normal", count: 32, seed: -17));
         CheckPassages(Generate("easy", count: 32, chips: ["8x8", "8x96", "96x8"], seed: 7));
@@ -90,11 +111,14 @@ internal static class TilemapGenerationTests
                     for (int x = (int)portal.x; x < portal.x + portal.width; x++)
                         if (!room.Contains(x,y) || !Space(x,y)) throw new Exception("Portal overlaps a wall in " + room.id);
             bool Fits(int x, int y) => room.Contains(x,y) && Space(x,y) && Space(x,y+1);
-            bool Supported(int x, int y) => At(x,y) == MapTilemapGenerator.Ladder || At(x,y-1) != null;
             var portals = exits[room.id].Distinct().ToArray();
+            // A character crossing a bottom socket arrives mid-jump from the room below.
+            bool Supported(int x, int y) => At(x,y) == MapTilemapGenerator.Ladder || At(x,y-1) != null ||
+                (y == 0 && portals.Any(p => p.Y == 0 && (p.X == x || p.X + 1 == x)));
             bool Socket(int x, int y) => portals.Any(p =>
                 (p.X == 0 || p.X == room.width-1) ? x == p.X && y >= p.Y && y < p.Y + 3
                 : y == p.Y && x >= p.X && x <= p.X + 1);
+            bool FitsJump(int x, int y) => Fits(x, y) || (y >= room.height && Socket(x, room.height - 1));
             for (int x = 0; x < room.width; x++)
                 foreach (int y in new[] {0,room.height-1})
                     if (Space(x,y) && !Socket(x,y)) throw new Exception("Unexpected vertical exit in " + room.id);
@@ -124,7 +148,7 @@ internal static class TilemapGenerationTests
                     {
                         var end = jump[^1];
                         if (reached.Contains((x+end.X,y+end.Y)) || !Supported(x+end.X,y+end.Y)) continue;
-                        if (jump.All(t => Fits(x+t.X,y+t.Y))) Visit(x+end.X,y+end.Y);
+                        if (jump.All(t => FitsJump(x+t.X,y+t.Y))) Visit(x+end.X,y+end.Y);
                     }
                 }
                 var missed = portals.Where(p => !Fits(p.X,p.Y) || !reached.Contains(p)).ToArray();

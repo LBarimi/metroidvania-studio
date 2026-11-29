@@ -769,8 +769,13 @@ public sealed partial class EditorWorkspace
                 if (Canvas.HiddenLayers.Contains(MapLayer.ForegroundTiles) || Canvas.LockedLayers.Contains(MapLayer.ForegroundTiles))
                     throw new InvalidOperationException("@roomRandomizeProtected");
                 var terrainRooms = Canvas.RoomEditor.SelectedIds;
+                int terrainSeed = I(command, "seed", Random.Shared.Next());
+                int? ladderCount = command.TryGetProperty("ladderCount", out var ladders) ? ladders.GetInt32() : null;
                 Session.Execute("Randomize selected room tiles", document =>
-                    MapTilemapGenerator.RandomizeSelected(document, terrainRooms, Catalog.Materials, I(command, "seed", Random.Shared.Next())));
+                {
+                    if (!MapTilemapGenerator.RandomizeSelected(document, terrainRooms, Catalog.Materials, terrainSeed, ladderCount))
+                        notice = "@roomRandomizeLadderFallback";
+                });
                 break;
             case "roomDeleteSelected": Canvas.RoomEditor.DeleteSelected(); break;
             case "roomMerge": Canvas.SelectRoom(Canvas.RoomEditor.MergeSelected()); break;

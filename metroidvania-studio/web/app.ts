@@ -33,6 +33,10 @@ let inspectorHidden = localStorage.getItem('mapstudio.inspectorHidden') === 'tru
 let lastNotice = '';
 let clipboardScope: 'room' | 'content' = 'content';
 let inspectorSelectionKey = '';
+const roomTileSettings = {
+  randomSeed: true, seed: '0', displayedSeed: crypto.getRandomValues(new Int32Array(1))[0],
+  randomLadders: true, ladders: '0'
+};
 let inspectorSelectionIds: string[] = [], inspectorSelectionVersion = 0, inspectorObjectVersion = 0;
 let inspectorObjectSource: MapObject[] | null = null;
 let inspectorObjectIndex = new Map<string, MapObject>();
@@ -931,15 +935,6 @@ function renderInspector(force = false): void {
   // an unrelated compact tile edit cannot leave otherwise valid actions stale.
   if (state.selection.area) { const area = state.selection.area; const summary = section(locale.t('selectionSummary')); summary.id = 'selection-summary'; summary.append(text('div', `${area.width} × ${area.height} · ${locale.enum('MapLayer', LAYERS[state.selection.layer], state.selection.layer)}`), text('p', locale.t('selectionHelp').replace('{0}', commandModifier))); inspector.append(summary); }
   const actions = section(locale.t(!state.selection.area && !selected.length ? 'roomActions' : 'selectionActions')); actions.dataset.scope = !state.selection.area && !selected.length ? 'room' : 'content';
-  if (actions.dataset.scope === 'room') {
-    const randomize = button(locale.t('roomRandomizeTiles'), () => run('roomRandomizeTiles', {}, expectedAt(state!)));
-    randomize.id = 'room-randomize-tiles';
-    const targets = new Set(selection.roomIds);
-    randomize.disabled = !targets.size || selection.hiddenLayers.includes(0) || selection.lockedLayers.includes(0)
-      || state.document.rooms.some(candidate => targets.has(candidate.id) && (candidate.locked || !candidate.visible));
-    randomize.title = locale.t(randomize.disabled && targets.size ? 'roomRandomizeProtected' : 'roomRandomizeHint');
-    actions.append(randomize);
-  }
   if (state.selection.roomIds.length > 1) actions.append(roomRestructureButton('merge', 'room-merge-selection'));
   if (state.selection.area && state.selection.tool === 2) actions.append(roomRestructureButton('split', 'room-split-selection'));
   actions.append(row(button(locale.t('copy'), () => editSelection('copy', {}, true)), button(locale.t('paste'), () => editSelection('paste', {}, true))),
@@ -950,6 +945,80 @@ function renderInspector(force = false): void {
   // tile/object edit. Capture the revision when the user opens the confirmation dialog,
   // rather than retaining the revision from the last inspector render.
   actions.append(button(locale.t('clearLayer'), () => confirmRun(locale.t('confirmClearLayer'), 'clearLayer'), 'danger'), button(locale.t('clearObjects'), () => confirmRun(locale.t('confirmClearObjects'), 'clearObjects'), 'danger')); inspector.append(actions);
+  if (actions.dataset.scope === 'room') inspector.append(roomTileRegeneration(state));
+}
+function roomTileRegeneration(snapshot: State): HTMLElement {
+  const panel = section(locale.t('roomRandomizeSection'));
+  panel.id = 'room-tile-regeneration';
+  const fields = text('div', '', 'tile-regeneration-fields');
+  const settings = roomTileSettings;
+  function field(key: 'seed' | 'ladders', flag: 'randomSeed' | 'randomLadders', caption: string): HTMLInputElement {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.id = 'room-tile-' + key;
+    input.type = 'number';
+    input.step = '1';
+    input.min = key === 'seed' ? '-2147483648' : '0';
+    if (key === 'seed') input.max = '2147483647';
+    label.htmlFor = input.id;
+    label.textContent = caption;
+    const randomCaption = locale.t('roomRandomizeRandom');
+    const [randomLabel, random] = check(randomCaption, settings[flag], checked => {
+      settings[flag] = checked;
+      sync();
+    });
+    random.id = input.id + '-random';
+    random.setAttribute('aria-label', caption + ' · ' + randomCaption);
+    function sync(): void {
+      random.checked = settings[flag];
+      input.readOnly = random.checked;
+      input.value = key === 'seed' && random.checked ? String(settings.displayedSeed) : settings[key];
+    }
+    input.addEventListener('input', () => { settings[key] = input.value; });
+    sync();
+    fields.append(label, randomLabel, input);
+    return input;
+  }
+  const seed = field('seed', 'randomSeed', locale.t('generationSeed'));
+  const ladders = field('ladders', 'randomLadders', locale.t('roomRandomizeLadderCount'));
+  const { selection } = snapshot;
+  const targets = new Set(selection.roomIds);
+  const blocked = !targets.size || selection.hiddenLayers.includes(0) || selection.lockedLayers.includes(0)
+    || snapshot.document.rooms.some(room => targets.has(room.id) && (room.locked || !room.visible));
+  const randomize = button(locale.t('roomRandomizeTiles'), async () => {
+    if (randomize.disabled || !state) return;
+    const values: { seed: number; ladderCount?: number } = { seed: seed.valueAsNumber };
+    if (!settings.randomLadders) {
+      const count = ladders.valueAsNumber;
+      if (!Number.isInteger(count) || count < 0) { ladders.focus(); throw new Error('@roomRandomizeInvalidLadderCount'); }
+      values.ladderCount = Math.min(count, 2147483647);
+    }
+    if (settings.randomSeed) {
+      const next = new Int32Array(1);
+      do { crypto.getRandomValues(next); } while (next[0] === settings.displayedSeed);
+      settings.displayedSeed = values.seed = next[0];
+      seed.value = String(next[0]);
+    } else if (!Number.isInteger(values.seed) || !seed.validity.valid) {
+      seed.focus();
+      throw new Error('@generationInvalidSeed');
+    }
+    randomize.disabled = true;
+    try {
+      const result = await run('roomRandomizeTiles', values, expectedAt(state));
+      if (result.notice === '@roomRandomizeLadderFallback') {
+        settings.randomLadders = true;
+        settings.ladders = '0';
+        renderInspector(true);
+      }
+    } finally {
+      randomize.disabled = blocked;
+    }
+  });
+  randomize.id = 'room-randomize-tiles';
+  randomize.disabled = blocked;
+  randomize.title = locale.t(blocked && targets.size ? 'roomRandomizeProtected' : 'roomRandomizeHint');
+  panel.append(fields, randomize);
+  return panel;
 }
 async function fitRoomToResolution(id: string): Promise<void> {
   await settleFileSnapshot();

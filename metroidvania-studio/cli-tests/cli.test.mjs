@@ -75,7 +75,7 @@ test('offline generator uses the editor seed, protects existing maps and support
       seed: 42, generateTiles: true, tileTheme: 'biome-rock', tileDifficulty: 'hard' },
     { action: 'save', path: 'Editor.map.json' },
     { action: 'selectRoom', id: data.rooms[0].id },
-    { action: 'roomRandomizeTiles', seed: -77 },
+    { action: 'roomRandomizeTiles', seed: -77, ladderCount: 0 },
     { action: 'save', path: 'Randomized.map.json' }
   ];
   await writeFile(join(workspace, 'edit.json'), JSON.stringify(commands));
@@ -84,6 +84,7 @@ test('offline generator uses the editor seed, protects existing maps and support
   assert.deepEqual(JSON.parse(await readFile(join(workspace, 'Maps/Editor.map.json'))), data);
   const randomized = JSON.parse(await readFile(join(workspace, 'Maps/Randomized.map.json')));
   assert.notDeepEqual(randomized.rooms[0].foreground, data.rooms[0].foreground);
+  assert.ok(randomized.rooms[0].foreground.every(cell => cell.material !== 'traversal-ladder'));
   randomized.rooms[0].foreground = data.rooms[0].foreground;
   assert.deepEqual(randomized, data);
 });

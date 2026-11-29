@@ -516,6 +516,19 @@ hr {
 .section > .row:last-child,
 .section > .fields:last-child { margin-bottom: 0; }
 
+.tile-regeneration-fields {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 7px;
+}
+.tile-regeneration-fields input[type="number"] {
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+}
+
 .shape-row {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
