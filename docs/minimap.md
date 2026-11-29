@@ -27,7 +27,7 @@ By default, the generator uses the full chip palette and assigns region colors a
 
 **Random seed** is checked by default. Clear it to enter a numeric **Seed**. The same seed, room count, chips and color settings reproduce the same layout and regions. The map stores its seed, so clearing **Random seed** the next time you open the dialog recalls it.
 
-Routes branch with open space between them. Where a chip can bridge two rooms that are at least five passages apart, the generator can reconnect them with a two-passage shortcut, including across region colors. Double-click a room in the minimap to edit it in **Map editor**.
+Routes alternate between long corridors, stair-step climbs or descents, switchbacks and branching clusters. Region centers are spaced along the original routes. Where a chip can bridge two rooms that are at least five passages apart, the generator can reconnect them with a two-passage shortcut, including across region colors. Double-click a room in the minimap to edit it in **Map editor**.
 
 ![Open Procedural generation, set the room count to 128 and the seed to 42, and watch the minimap grow](assets/generate-minimap-walkthrough.gif)
 
@@ -40,7 +40,7 @@ Routes branch with open space between them. Where a chip can bridge two rooms th
 
 Use the same generator from a shell with `generate --rooms 48 --seed 42 --tiles`. [Headless generation options](cli/headless-editor.md#generate-a-playable-layout)
 
-**Generate tilemap** is checked by default in the editor. Clear it to generate empty rooms. With it checked, horizontal rooms can have a walkable ridge, a hollow, or a bridge over a ravine with a lower return route. Tall shafts use staggered landings and short climbs. A dead end can open into a sheltered alcove. Each passage, including shortcuts, gets a matching [Portal object](objects-and-triggers.md#portals-and-invisible-walls) on each side. In **Map editor**, use the **Entities** layer to select, resize or delete a portal. Side openings are three tiles high and shaft openings are two tiles wide.
+**Generate tilemap** is checked by default in the editor. Clear it to generate empty rooms. Wide rooms can have stepped terraces, twin ridges, raised galleries with a route underneath, or a bridge over a ravine. Tall shafts vary their landing depth, spacing and climb length. A dead end can open into a sheltered alcove. Each passage, including shortcuts, gets a matching [Portal object](objects-and-triggers.md#portals-and-invisible-walls) on each side. In **Map editor**, use the **Entities** layer to select, resize or delete a portal. Side openings are three tiles high and shaft openings are two tiles wide.
 
 **Match region color** picks the closest bundled biome, or you can select one terrain palette for the whole map. Ice has thin shelves, volcanic ground has raised outcrops, and ruins use stepped banks. **Easy** provides continuous bridges and ladder climbs. **Normal** and **Hard** leave wider bridge gaps and replace some climbs with short jumps. **Progressive** sets the difficulty by passage distance from the starting room, counting shortcuts. The same seed, palette and settings reproduce the tiles.
 

@@ -73,12 +73,20 @@ test('offline generator uses the editor seed, protects existing maps and support
   const commands = [
     { action: 'generateMinimap', roomCount: 12, chipIds: ['16x32'], colors: ['#827661'], automaticThemes: false,
       seed: 42, generateTiles: true, tileTheme: 'biome-rock', tileDifficulty: 'hard' },
-    { action: 'save', path: 'Editor.map.json' }
+    { action: 'save', path: 'Editor.map.json' },
+    { action: 'selectRoom', id: data.rooms[0].id },
+    { action: 'roomRandomizeTiles', seed: -77, ladderCount: 0 },
+    { action: 'save', path: 'Randomized.map.json' }
   ];
   await writeFile(join(workspace, 'edit.json'), JSON.stringify(commands));
   const commandsRun = await headless(workspace, ['--commands', 'edit.json']);
   assert.equal(commandsRun.code, 0, commandsRun.out);
   assert.deepEqual(JSON.parse(await readFile(join(workspace, 'Maps/Editor.map.json'))), data);
+  const randomized = JSON.parse(await readFile(join(workspace, 'Maps/Randomized.map.json')));
+  assert.notDeepEqual(randomized.rooms[0].foreground, data.rooms[0].foreground);
+  assert.ok(randomized.rooms[0].foreground.every(cell => cell.material !== 'traversal-ladder'));
+  randomized.rooms[0].foreground = data.rooms[0].foreground;
+  assert.deepEqual(randomized, data);
 });
 
 async function headless(workspace, args, input = '') {

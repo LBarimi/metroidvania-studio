@@ -765,6 +765,18 @@ public sealed partial class EditorWorkspace
             case "roomPaste": SelectRoomResult(Canvas.RoomEditor.Paste(Cell(command))); break;
             case "roomFlip": Canvas.RoomEditor.FlipSelected(B(command, "horizontal", true)); break;
             case "roomRotate": Canvas.RoomEditor.RotateSelected(B(command, "clockwise", true)); break;
+            case "roomRandomizeTiles":
+                if (Canvas.HiddenLayers.Contains(MapLayer.ForegroundTiles) || Canvas.LockedLayers.Contains(MapLayer.ForegroundTiles))
+                    throw new InvalidOperationException("@roomRandomizeProtected");
+                var terrainRooms = Canvas.RoomEditor.SelectedIds;
+                int terrainSeed = I(command, "seed", Random.Shared.Next());
+                int? ladderCount = command.TryGetProperty("ladderCount", out var ladders) ? ladders.GetInt32() : null;
+                Session.Execute("Randomize selected room tiles", document =>
+                {
+                    if (!MapTilemapGenerator.RandomizeSelected(document, terrainRooms, Catalog.Materials, terrainSeed, ladderCount))
+                        notice = "@roomRandomizeLadderFallback";
+                });
+                break;
             case "roomDeleteSelected": Canvas.RoomEditor.DeleteSelected(); break;
             case "roomMerge": Canvas.SelectRoom(Canvas.RoomEditor.MergeSelected()); break;
             case "roomSplit":
