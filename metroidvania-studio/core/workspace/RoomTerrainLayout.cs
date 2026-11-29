@@ -9,7 +9,7 @@ namespace MetroidvaniaStudio;
 /// <summary>Builds side-view terrain around the actual entrances of one minimap room. Y increases upward.</summary>
 internal sealed class RoomTerrainLayout
 {
-    private enum RoomForm { Hollow, Ridge, Ravine, Shaft, Alcove }
+    private enum RoomForm { Hollow, Ridge, Ravine, Shaft, Alcove, Terraces, TwinRidges, Gallery }
     private enum Tile : byte { Air, Rock, Landing, Bridge, Rung }
 
     private readonly int width, height, tier;
@@ -20,7 +20,7 @@ internal sealed class RoomTerrainLayout
     private readonly bool[,] headroom;
     private readonly int[] ground;
     private readonly RoomForm form;
-    private readonly int focus, span, relief;
+    private readonly int focus, span, relief, variation;
     private int shelfDepth;
 
     internal RoomTerrainLayout(int width, int height, List<Door> doors, string biome, int tier, MapMinimapGenerator.LayoutRandom random)
@@ -39,16 +39,26 @@ internal sealed class RoomTerrainLayout
         focus = width / 3 + random.Next(Math.Max(1, width / 3));
         span = Math.Max(3, Math.Min(width / 3, 5 + random.Next(6)));
         relief = Math.Clamp(Math.Min(height - 6, width / 5 + 1), 1, 7);
+        variation = random.Next(3);
     }
 
     private RoomForm ChooseForm()
     {
         if (height >= width * 1.5) return RoomForm.Shaft;
-        if (doors.Count <= 1 && (width < 24 || random.Next(3) != 0)) return RoomForm.Alcove;
-        if (width < 16) return RoomForm.Hollow;
-        int roll = random.Next(5);
-        if (biome == "biome-ancient-ruins" || biome == "biome-rock") roll++;
-        return roll switch { 0 or 3 => RoomForm.Hollow, 1 or 4 => RoomForm.Ravine, _ => RoomForm.Ridge };
+        if (width < 16) return doors.Count <= 1 ? RoomForm.Alcove : RoomForm.Hollow;
+        if (doors.Count <= 1 && random.Next(3) == 0) return RoomForm.Alcove;
+        int roll = random.Next(7);
+        if (biome == "biome-ancient-ruins" && roll == 0) return RoomForm.Terraces;
+        return roll switch
+        {
+            0 => RoomForm.Hollow,
+            1 => RoomForm.Ravine,
+            2 => RoomForm.Ridge,
+            3 => RoomForm.Terraces,
+            4 => RoomForm.TwinRidges,
+            5 when width >= 24 && height >= 16 => RoomForm.Gallery,
+            _ => doors.Count <= 1 ? RoomForm.Alcove : RoomForm.Ridge
+        };
     }
 
     internal void Paint(MapRoom room, string material, int roomCount)
@@ -61,7 +71,9 @@ internal sealed class RoomTerrainLayout
         shelfDepth = compact || biome == "biome-ice-cavern" ? 1 : 3;
         ShapeCavern(compact);
         if (form == RoomForm.Ravine) SpanRavine();
-        ConnectUpperPassages(compact ? 10 : 5);
+        if (form == RoomForm.Gallery) BuildGallery();
+        int flightHeight = compact ? 10 : form == RoomForm.Shaft ? 4 + variation * 2 : 5;
+        ConnectUpperPassages(flightHeight);
         OpenDoors();
 
         // A 1,024-room document must fit the same save format as a single room. On
@@ -89,6 +101,7 @@ internal sealed class RoomTerrainLayout
     {
         int left = SideEntry(0), right = SideEntry(width - 1);
         int roofFocus = width - 1 - focus;
+        int ridgeA = Math.Max(3, focus - width / 5), ridgeB = Math.Min(width - 4, focus + width / 4);
         // Put a sheltered end in a dead end, and leave its longest approach open.
         bool farRight = doors.Any(d => d.Side && d.X == 0) || !doors.Any(d => d.Side && d.X == width - 1);
         int baseHeight = form == RoomForm.Ravine ? Math.Min(height - 5, relief + 2) : 2;
@@ -101,6 +114,9 @@ internal sealed class RoomTerrainLayout
                 RoomForm.Hollow => Math.Min(relief, distance / 3),
                 RoomForm.Alcove => Math.Clamp(((farRight ? x : width - 1 - x) - width / 3) / 3, 0, relief),
                 RoomForm.Shaft => Math.Min(3, distance / 3),
+                RoomForm.Terraces => x < ridgeA ? variation : x < ridgeB ? relief : Math.Max(1, relief - 3 - variation),
+                RoomForm.TwinRidges => Math.Max(0, Math.Max(relief - Math.Abs(x - ridgeA), relief - 1 - Math.Abs(x - ridgeB))),
+                RoomForm.Gallery => Math.Min(2, distance / 4),
                 _ => feature
             };
             int surface = baseHeight + rise;
@@ -119,7 +135,7 @@ internal sealed class RoomTerrainLayout
             for (int y = 0; y < ground[x]; y++) tiles[x,y] = Tile.Rock;
             int end = Math.Min(x, width - 1 - x);
             int eave = Math.Max(0, Math.Min(4, width / 6) - end);
-            int vault = Math.Max(0, (span - Math.Abs(x - roofFocus)) / (form == RoomForm.Hollow ? 2 : 3));
+            int vault = form == RoomForm.Gallery ? 0 : Math.Max(0, (span - Math.Abs(x - roofFocus)) / (form == RoomForm.Hollow ? 2 : 3));
             int roof = compact ? height - 1 : Math.Max(ground[x] + 4, height - 1 - Math.Max(eave, vault));
             for (int y = roof; y < height; y++) tiles[x,y] = Tile.Rock;
             if (end == 0)
@@ -131,17 +147,26 @@ internal sealed class RoomTerrainLayout
             int y = 5 + random.Next(4), side = random.Next(2);
             while (y < height - 3)
             {
-                int reach = Math.Clamp(width / 3, 2, 7);
+                int reach = variation == 2 && !compact ? Math.Clamp(width / 2, 3, 11) : Math.Clamp(width / 3, 2, 7);
                 for (int dx = 1; dx <= reach; dx++)
                 {
                     int x = side == 0 ? dx : width - 1 - dx;
                     int lower = Math.Max(ground[x] + 3, y - (reach - dx));
                     for (int h = lower; h <= y; h++) tiles[x,h] = Tile.Rock;
                 }
-                y += 7 + random.Next(5);
+                y += 6 + variation * 2 + random.Next(4);
                 side = 1 - side;
             }
         }
+    }
+
+    private void BuildGallery()
+    {
+        int left = Math.Clamp(width / 5, 3, 8), right = width - 1 - left;
+        int level = Math.Min(height - 5, ground.Max() + 4 + variation);
+        Shelf(left, right, level);
+        Climb(left, ground[left], level);
+        Climb(right, ground[right], level);
     }
 
     private int SideEntry(int x) => doors.Where(d => d.Side && d.X == x)

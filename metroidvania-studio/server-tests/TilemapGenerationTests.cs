@@ -77,8 +77,24 @@ internal static class TilemapGenerationTests
         var corridors = Generate("normal", count: 40, chips: ["32x16"]);
         if (!corridors.rooms.Any(r => r.foreground.All(c => c.material != MapTilemapGenerator.Ladder)))
             throw new Exception("Expected passages that can be crossed entirely on foot.");
+        var galleryWorld = Generate("normal", count: 48, chips: ["40x24"], seed: 37);
+        CheckPassages(galleryWorld);
+        if (!galleryWorld.rooms.Any(HasGallery))
+            throw new Exception("The wide-room palette should include raised galleries with a separate lower route.");
         MapDocumentStore.Serialize(Generate("easy", "biome-rock", 1024, ["64x64"]));
         MapDocumentStore.Serialize(Generate("progressive", "biome-ancient-ruins", 1024, ["64x64"]));
+    }
+
+    private static bool HasGallery(MapRoom room)
+    {
+        var cells = room.foreground.ToDictionary(c => (c.x, c.y));
+        const int inset = 8;
+        int right = room.width - 1 - inset;
+        bool Climb(int x, int y) => cells.GetValueOrDefault((x, y))?.material == MapTilemapGenerator.Ladder;
+        for (int y = 4; y < room.height - 4; y++)
+            if (Climb(inset, y) && Climb(right, y) && Enumerable.Range(inset + 2, right - inset - 3)
+                .All(x => cells.ContainsKey((x, y - 1)) && !cells.ContainsKey((x, y - 3)))) return true;
+        return false;
     }
 
     private static void CheckPassages(MapDocument doc)

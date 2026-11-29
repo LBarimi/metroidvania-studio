@@ -65,9 +65,9 @@ namespace MetroidvaniaStudio
             var neighbors = new List<int>[count];
             var rooms = GrowRoutes(chips, seed, random, neighbors);
 
-            // Keep regions contiguous along their original routes. A later shortcut may cross a region boundary.
-            var seeds = Enumerable.Range(0, count).ToArray();
-            random.Shuffle(seeds);
+            // Spread region centers along the original routes. Keep shortcuts out of
+            // this pass so they can bridge two regions that would otherwise be far apart.
+            var seeds = RegionCenters(neighbors, colors.Length, random);
             var queue = new Queue<int>();
             var region = new int[count];
             Array.Fill(region, -1);
@@ -85,7 +85,25 @@ namespace MetroidvaniaStudio
             return rooms;
         }
 
+        private static int[] RegionCenters(List<int>[] neighbors, int count, LayoutRandom random)
+        {
+            var candidates = Enumerable.Range(0, neighbors.Length).ToArray();
+            random.Shuffle(candidates);
+            var centers = new int[count];
+            var nearest = Enumerable.Repeat(int.MaxValue, neighbors.Length).ToArray();
+            for (int i = 0; i < count; i++)
+            {
+                int center = candidates.MaxBy(room => nearest[room]);
+                centers[i] = center;
+                if (i + 1 == count) break;
+                var distances = PassageDistances(neighbors, neighbors.Length, center);
+                foreach (int room in candidates) nearest[room] = Math.Min(nearest[room], distances[room]);
+            }
+            return centers;
+        }
+
         private readonly record struct Attachment(int Parent, int Side, int X, int Y);
+        private enum RouteForm { Corridor, Stairway, Switchback, Branches }
 
         private static List<MapRoom> GrowRoutes(MapMinimapChips.Chip[] chips, int seed, LayoutRandom random, List<int>[] neighbors)
         {
@@ -93,7 +111,8 @@ namespace MetroidvaniaStudio
             var rooms = new List<MapRoom>(neighbors.Length);
             var occupied = new Dictionary<(int X, int Y), int>();
             var passages = new List<int>[neighbors.Length];
-            int heading = random.Next(4), remaining = 0;
+            RouteForm form = RouteForm.Corridor;
+            int heading = random.Next(4), remaining = 0, branchRoot = 0, branchHeading = heading, step = 0;
             int nextShortcut = 8, extraPassages = 0;
             for (int i = 0; i < neighbors.Length; i++)
             {
@@ -106,14 +125,46 @@ namespace MetroidvaniaStudio
                     int parent = i - 1;
                     if (remaining == 0)
                     {
-                        // Start a branch away from busy junctions, then extend its tip for several rooms.
+                        // Leave an older route at an uncrowded room. Each new branch
+                        // gets its own rhythm, so a long axis gives way to a different shape.
                         parent = random.Next(i);
                         int other = random.Next(i);
-                        if (neighbors[parent].Count >= 3) parent = other;
+                        if (neighbors[other].Count < neighbors[parent].Count) parent = other;
                         heading = random.Next(4);
-                        remaining = 3 + random.Next(6);
+                        branchRoot = parent;
+                        branchHeading = heading;
+                        step = 0;
+                        form = (RouteForm)random.Next(4);
+                        remaining = form switch
+                        {
+                            RouteForm.Corridor => 6 + random.Next(6),
+                            RouteForm.Switchback => 7 + random.Next(5),
+                            _ => 4 + random.Next(5)
+                        };
                     }
-                    else if (random.Next(3) == 0) heading = (heading < 2 ? 2 : 0) + random.Next(2);
+                    else
+                    {
+                        int cross = (branchHeading < 2 ? 2 : 0) + (branchHeading & 1);
+                        switch (form)
+                        {
+                            case RouteForm.Corridor:
+                                heading = branchHeading;
+                                break;
+                            case RouteForm.Stairway:
+                                heading = step % 2 == 0 ? branchHeading : cross;
+                                break;
+                            case RouteForm.Switchback:
+                                heading = step % 4 == 3 ? cross : ((step / 4) % 2 == 0 ? branchHeading : branchHeading ^ 1);
+                                break;
+                            case RouteForm.Branches:
+                                if (step % 2 == 0 && passages[branchRoot].Count < 4)
+                                {
+                                    parent = branchRoot;
+                                    heading = (branchHeading + step / 2) % 4;
+                                }
+                                break;
+                        }
+                    }
                     Attachment? shortcut = null;
                     if (i >= nextShortcut)
                     {
@@ -132,6 +183,7 @@ namespace MetroidvaniaStudio
                     neighbors[next.Parent].Add(i);
                     (x, y, heading) = (next.X, next.Y, next.Side);
                     remaining--;
+                    step++;
                 }
                 int width = chip.Width / unit, height = chip.Height / unit;
                 CollectContacts(occupied, x, y, width, height, passages[i]);
