@@ -38,6 +38,18 @@ internal static class TilemapGenerationTests
         int LadderCount(MapDocument doc) => doc.rooms.Sum(r => r.foreground.Count(c => c.material == MapTilemapGenerator.Ladder));
         if (LadderCount(easy) <= LadderCount(hard)) throw new Exception("Hard shafts should trade some climbs for jumps.");
         CheckPassages(map);
+        var redraw = map.Clone();
+        var selection = redraw.rooms.Where((_, i) => i % 3 != 0).Select(r => r.id).ToHashSet();
+        MapTilemapGenerator.RandomizeSelected(redraw, selection, materials, 371);
+        CheckPassages(redraw);
+        foreach (var original in map.rooms)
+        {
+            var result = redraw.rooms.Single(r => r.id == original.id);
+            if (!selection.Contains(original.id) && MapJson.ToJson(original) != MapJson.ToJson(result))
+                throw new Exception("Randomization changed an unselected room.");
+            result.foreground = original.foreground;
+            if (MapJson.ToJson(original) != MapJson.ToJson(result)) throw new Exception("Randomization changed room metadata or portals.");
+        }
         CheckPassages(hard);
         CheckPassages(Generate("normal", count: 32, seed: -17));
         CheckPassages(Generate("easy", count: 32, chips: ["8x8", "8x96", "96x8"], seed: 7));

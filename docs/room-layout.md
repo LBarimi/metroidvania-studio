@@ -8,6 +8,8 @@ Right-click empty space in the map editor and choose the room creation action. T
 
 Click a room to select it. While painting, the first left or right click in a different room only activates it. Start another stroke to paint or erase there. The selected room's properties appear in the inspector.
 
+To try a different foreground layout, select one room or Ctrl-click (Cmd-click on macOS) to select several. In the right inspector, choose **Room actions → Randomize selected room tiles**. Existing entrances, portals, background tiles and objects stay in place. Each click is one Undo step for the whole selection.
+
 For a route made from preset room sizes, switch to **Edit minimap**. Each chip places one room. Switch back to **Map editor** to inspect the selected room or change its dimensions. **Fit map** shows the entire layout. [Place rooms on the minimap](minimap.md#place-a-route-and-see-its-outline)
 
 To create connected rooms with terrain and portals in one step, open **Procedural generation** above Game Preview. [Generate a map in Map editor](minimap.md#generate-a-map)

@@ -70,6 +70,11 @@ try {
   assert.ok(await page.locator('#room-merge-action').isDisabled());
   await page.keyboard.down('Control'); await page.locator('#room-list button').filter({ hasText: /^B/ }).click(); await page.keyboard.up('Control');
   await until(s => s.selection.roomIds.length === 2);
+  await page.getByRole('button', { name: '선택한 방 타일 재생성' }).click();
+  const rerolled = await until(s => s.document.rooms.every(room => room.foreground.length > 1));
+  assert.deepEqual(rerolled.document.rooms.map(room => room.objects), document.rooms.map(room => room.objects));
+  await page.locator('#map-canvas').focus(); await page.keyboard.press('Control+z');
+  await until(s => JSON.stringify(s.document) === before);
   await page.locator('#room-merge-selection').waitFor();
   await page.locator('#room-merge-selection').click(); await page.locator('#room-restructure-dialog').waitFor();
   const primaryName = (await state()).selection.roomId + ' $& {0}';

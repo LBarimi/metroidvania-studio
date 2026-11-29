@@ -17,6 +17,7 @@ var tests = new (string name, Action run)[]
     ("new room defaults follow resolution and retain explicit dimensions", () => Fixture(RoomResolutionFitTests.Defaults)),
     ("resolution fit confirms deletions and rejects stale approval", () => Fixture(RoomResolutionFitTests.Workflow)),
     ("room merge and split preserve selection, autosaved JSON and Undo/Redo", () => Fixture(RoomRestructureTests.Workflow)),
+    ("selected terrain rerolls keep authored openings and support one-step Undo/Redo", () => Fixture(RandomizeSelectedTerrain, withSamples: true)),
     ("built-in object upgrade preserves custom fields and legacy definitions", BuiltInObjectTests.Upgrade),
     ("internal catalog migration preserves palettes, groups, textures and exports", InternalCatalogTests.Upgrade),
     ("internal catalog migration resumes safely and preserves conflicting copies", InternalCatalogTests.Recovery),
@@ -144,6 +145,63 @@ static T Throws<T>(Action action) where T : Exception
     throw new Exception("Expected " + typeof(T).Name);
 }
 static string Snapshot(EditorWorkspace workspace) => MapDocumentStore.Serialize(workspace.Session.Document);
+static void RandomizeSelectedTerrain(EditorWorkspace w)
+{
+    var a = new MapRoom { id = "manual", width = 24, height = 20 };
+    var b = new MapRoom { id = "blank", x = 24, width = 24, height = 20 };
+    var c = new MapRoom { id = "shaft", x = 24, y = 20, width = 4, height = 18 };
+    var d = new MapRoom { id = "neighbor", x = 48, width = 16, height = 20 };
+    var map = new MapDocument { rooms = [a, b, c, d] };
+    for (int y = 0; y < a.height; y++)
+    {
+        if (y is < 3 or > 5) a.foreground.Add(new MapCell { x = a.width - 1, y = y, material = "biome-rock" });
+        if (y is < 11 or > 14) d.foreground.Add(new MapCell { x = 0, y = y, material = "biome-rock" });
+    }
+    var portal = new MapObject { definition = "Portal", x = 23, y = 3, height = 3 };
+    a.objects.Add(portal);
+    a.background.Add(new MapCell { x = 2, y = 2 });
+    var lockedGroup = MapLayerGroups.Create(map, MapLayer.ForegroundTiles, "Protected tiles");
+    map.layerGroups.Single().locked = true;
+    a.foreground.Add(new MapCell { x = 10, y = 7, groupId = lockedGroup });
+    Send(w, "import", ("document", JsonDocument.Parse(MapDocumentStore.Serialize(map)).RootElement), ("discard", true));
+    Send(w, "selectRoom", ("id", b.id));
+    string before = Snapshot(w);
+    Send(w, "roomRandomizeTiles", ("seed", 112));
+    MapRoom Result(string id) => w.Session.Document.rooms.Single(r => r.id == id);
+    bool Open(MapRoom r, int x, int y) => r.GetCell(MapLayer.ForegroundTiles, x, y)?.material is null or MapTilemapGenerator.Ladder or MapTilemapGenerator.Floor;
+    Check(MapJson.ToJson(Result(a.id)) == MapJson.ToJson(a) && MapJson.ToJson(Result(d.id)) == MapJson.ToJson(d), "Single reroll touched a neighbor.");
+    for (int y = 0; y < b.height; y++)
+    {
+        Check(Open(Result(b.id), 0, y) == (y is >= 3 and <= 5), "Blank room missed the left custom entrance.");
+        Check(Open(Result(b.id), b.width - 1, y) == (y is >= 11 and <= 14), "Blank room missed the right custom entrance.");
+    }
+    string one = Snapshot(w);
+    Send(w, "selectRoom", ("id", a.id), ("toggle", true));
+    Send(w, "selectRoom", ("id", c.id), ("toggle", true));
+    Send(w, "roomRandomizeTiles", ("seed", -45));
+    string multiple = Snapshot(w);
+    Check(multiple != one && Result(c.id).foreground.Count > 0 && MapJson.ToJson(Result(d.id)) == MapJson.ToJson(d), "Wrong multi-room targets.");
+    Check(Result(a.id).objects.Single().id == portal.id && Result(a.id).background.Count == 1 &&
+        Result(a.id).GetCell(MapLayer.ForegroundTiles, 10, 7)?.groupId == lockedGroup, "Reroll changed protected contents.");
+    for (int y = 0; y < a.height; y++)
+        Check(Open(Result(a.id), 23, y) == (y is >= 3 and <= 5) && Open(Result(b.id), 0, y) == Open(Result(a.id), 23, y), "Shared entrance moved.");
+    for (int x = 0; x < c.width; x++)
+        Check(Open(Result(c.id), x, 0) == Open(Result(b.id), x, b.height - 1), "Narrow shaft entrance moved.");
+    Send(w, "undo"); Check(Snapshot(w) == one, "One Undo should restore all selected rooms.");
+    Send(w, "redo"); Check(Snapshot(w) == multiple, "Redo should restore the exact reroll.");
+    Send(w, "undo"); Send(w, "undo"); Check(Snapshot(w) == before, "Undo must preserve the original map.");
+    Send(w, "roomProperties", ("id", a.id), ("locked", true));
+    string locked = Snapshot(w);
+    Throws<InvalidOperationException>(() => Send(w, "roomRandomizeTiles"));
+    Check(Snapshot(w) == locked, "A locked selection must not partially reroll.");
+
+    b.objects.Add(new MapObject { definition = "Portal", x = 0, y = 4, height = 2 });
+    Send(w, "import", ("document", JsonDocument.Parse(MapDocumentStore.Serialize(map)).RootElement), ("discard", true));
+    Send(w, "selectRoom", ("id", b.id));
+    Send(w, "roomRandomizeTiles", ("seed", 112));
+    for (int y = 0; y < b.height; y++)
+        Check(Open(Result(b.id), 0, y) == (y is 4 or 5), "An empty room's authored portal must keep its width and height.");
+}
 static byte[] WithPreamble(Encoding encoding, string text)
     => encoding.GetPreamble().Concat(encoding.GetBytes(text)).ToArray();
 static JsonElement StateElement(EditorWorkspace workspace, bool includeDocument = true, bool includeCatalog = true,
@@ -156,14 +214,15 @@ static void Send(EditorWorkspace workspace, string action, params (string key, o
     foreach (var item in values) request[item.key] = item.value;
     using var json = JsonDocument.Parse(JsonSerializer.Serialize(request)); workspace.Command(json.RootElement);
 }
-static void Fixture(Action<EditorWorkspace> action)
+static void Fixture(Action<EditorWorkspace> action, bool withSamples = false)
 {
     string project = Path.GetFullPath("../../..", AppContext.BaseDirectory);
     if (!File.Exists(Path.Combine(project, "MetroidvaniaStudio.Server.Tests.csproj"))) throw new Exception("Fixtures must remain in Server.Tests.");
     string dir = Path.Combine(project, ".test-output", Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(dir);
     EditorWorkspace? workspace = null;
-    try { workspace = new EditorWorkspace(new ProjectFiles(dir)); action(workspace); }
+    string? studioRoot = withSamples ? Path.GetFullPath("../..", project) : null;
+    try { workspace = new EditorWorkspace(new ProjectFiles(dir, studioRoot: studioRoot)); action(workspace); }
     finally { workspace?.Cancel(); workspace?.FlushRecovery(); workspace?.StopAutoExports(); workspace?.Canvas.Dispose(); DeleteFixtureDirectory(dir); }
 }
 

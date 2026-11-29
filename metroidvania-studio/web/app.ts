@@ -931,6 +931,15 @@ function renderInspector(force = false): void {
   // an unrelated compact tile edit cannot leave otherwise valid actions stale.
   if (state.selection.area) { const area = state.selection.area; const summary = section(locale.t('selectionSummary')); summary.id = 'selection-summary'; summary.append(text('div', `${area.width} × ${area.height} · ${locale.enum('MapLayer', LAYERS[state.selection.layer], state.selection.layer)}`), text('p', locale.t('selectionHelp').replace('{0}', commandModifier))); inspector.append(summary); }
   const actions = section(locale.t(!state.selection.area && !selected.length ? 'roomActions' : 'selectionActions')); actions.dataset.scope = !state.selection.area && !selected.length ? 'room' : 'content';
+  if (actions.dataset.scope === 'room') {
+    const randomize = button(locale.t('roomRandomizeTiles'), () => run('roomRandomizeTiles', {}, expectedAt(state!)));
+    randomize.id = 'room-randomize-tiles';
+    const targets = new Set(selection.roomIds);
+    randomize.disabled = !targets.size || selection.hiddenLayers.includes(0) || selection.lockedLayers.includes(0)
+      || state.document.rooms.some(candidate => targets.has(candidate.id) && (candidate.locked || !candidate.visible));
+    randomize.title = locale.t(randomize.disabled && targets.size ? 'roomRandomizeProtected' : 'roomRandomizeHint');
+    actions.append(randomize);
+  }
   if (state.selection.roomIds.length > 1) actions.append(roomRestructureButton('merge', 'room-merge-selection'));
   if (state.selection.area && state.selection.tool === 2) actions.append(roomRestructureButton('split', 'room-split-selection'));
   actions.append(row(button(locale.t('copy'), () => editSelection('copy', {}, true)), button(locale.t('paste'), () => editSelection('paste', {}, true))),

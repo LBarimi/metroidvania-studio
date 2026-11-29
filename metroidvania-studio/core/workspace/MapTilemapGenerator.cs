@@ -5,7 +5,7 @@ using MetroidvaniaStudio.Primitives;
 
 namespace MetroidvaniaStudio;
 
-public static class MapTilemapGenerator
+public static partial class MapTilemapGenerator
 {
     public const string Ladder = "traversal-ladder", Floor = "traversal-floor";
     public const string DifficultyProperty = "mapMaker.tileDifficulty";
