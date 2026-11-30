@@ -60,7 +60,8 @@ try {
   await page.setViewportSize({ width: 800, height: 750 }); await checkButtonAbovePreview();
   await page.setViewportSize({ width: 1440, height: 950 });
   await trigger.click(); await press('Cancel');
-  await page.locator('#minimap-tab').click(); assert.equal(await trigger.isVisible(), false);
+  await page.locator('#game-tab').click(); await page.locator('#game-screen-canvas').waitFor({ state: 'visible' });
+  assert.equal(await trigger.isVisible(), false); await page.keyboard.press('Escape');
   await page.locator('#minimap-drawing-tab').click();
   const canvas = await page.locator('#minimap-drawing-canvas').boundingBox(), overlay = await trigger.boundingBox();
   assert.ok(Math.abs(canvas.x + canvas.width - overlay.x - overlay.width - 10) < 2 && Math.abs(overlay.y - canvas.y - 10) < 2);

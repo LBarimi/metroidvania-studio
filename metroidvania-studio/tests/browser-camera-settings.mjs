@@ -115,10 +115,10 @@ try {
     }
   }
   await page.locator('#language').selectOption('EN'); await page.setViewportSize({ width: 1440, height: 900 });
-  await page.locator('#minimap-tab').click();
-  assert.equal(await page.locator('#camera-ppu, #camera-resolution').count(), 0);
-  assert.equal(await page.locator('#minimap-outline-width, #minimap-entrance-length').count(), 2);
-  await page.locator('#tabs > button').first().click(); await applied(24, 427, 239);
+  await page.locator('#minimap-drawing-tab').click();
+  assert.equal(await page.locator('#camera-ppu').isVisible(), false);
+  assert.equal(await page.locator('#camera-resolution').isVisible(), false);
+  await page.locator('#map-tab').click(); await applied(24, 427, 239);
   const selection = (await getState()).selection;
   await page.locator('#camera-ppu').focus(); await page.keyboard.press('b'); await page.keyboard.press('Delete');
   assert.deepEqual((await getState()).selection, selection);

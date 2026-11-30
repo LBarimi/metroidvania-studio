@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { PlaySession } from '../web/play-session.ts';
+
+const cell = (x, y, material = 'terrain', shape = 0) => ({ x, y, material, shape, groupId: '' });
+const neutral = { horizontal: 0, vertical: 0, jump: false, run: false };
+const marker = (id, definition, x, y, options = {}) => ({
+  id, definition, x, y, width: 1, height: 1, properties: [], groupId: '', ...options
+});
+const portal = (id, target, x, y, width, height) => marker(id, 'Portal', x, y, {
+  width, height, properties: [{ key: 'targetPortalId', value: target }]
+});
+const room = (extra = []) => ({ id: 'playtest', x: 12, y: -6, width: 16, height: 12, objects: [],
+  foreground: [...Array.from({ length: 16 }, (_, x) => cell(x, 0)), ...extra] });
+const advance = (session, frames, keys = {}) => {
+  for (let frame = 0; frame < frames; frame++) session.step(1 / 120, { ...neutral, ...keys, jump: frame === 0 && !!keys.jump });
+};
+
+test('repeatable spawn and tile collisions keep play inside the selected room', () => {
+  const terrain = room(Array.from({ length: 6 }, (_, y) => cell(13, y + 1)));
+  const a = new PlaySession(terrain, () => true), b = new PlaySession(terrain, () => true);
+  assert.deepEqual(a.worldPosition, b.worldPosition);
+  assert.equal(a.worldPosition.y, -5);
+  a.position = { x: 10.5, y: 1 };
+  advance(a, 120, { horizontal: 1 });
+  assert.ok(a.position.x > 12.5 && a.position.x <= 12.661);
+  assert.ok(a.position.y >= 1 - .0001);
+  advance(a, 12, { horizontal: -1, jump: true });
+  assert.equal(a.motion, 'jump-up');
+  assert.ok(a.position.y > 1.7);
+  advance(a, 55);
+  assert.equal(a.motion, 'jump-down');
+  advance(a, 60);
+  assert.equal(a.motion, 'idle');
+});
+
+test('ladder motion and drop-through platforms use the traversal tiles', () => {
+  const terrain = room([
+    ...Array.from({ length: 5 }, (_, y) => cell(6, y + 1, 'traversal-ladder')),
+    cell(7, 4, 'traversal-floor'), cell(8, 4, 'traversal-floor')
+  ]);
+  const a = new PlaySession(terrain, () => true);
+  a.position = { x: 6.4, y: 1 };
+  advance(a, 120, { vertical: 1 });
+  assert.equal(a.motion, 'climb');
+  assert.equal(a.position.x, 6.5);
+  assert.ok(a.position.y > 4);
+  advance(a, 25, { vertical: -1 });
+  assert.ok(a.position.y < 3.9);
+  a.position = { x: 7.5, y: 5.05 };
+  advance(a, 20);
+  assert.equal(a.position.y, 5);
+  advance(a, 40, { vertical: -1, jump: true });
+  assert.ok(a.position.y < 4);
+});
+
+test('hurt, death after repeated hits and respawn retain the spawn point', () => {
+  const a = new PlaySession(room(), () => true);
+  const spawn = a.worldPosition;
+  a.hit(); assert.equal(a.motion, 'hurt'); assert.equal(a.health, 2);
+  a.hit(); assert.equal(a.health, 2);
+  advance(a, 60); a.hit(); advance(a, 60); a.hit();
+  advance(a, 220);
+  assert.equal(a.motion, 'death'); assert.ok(a.motionTime > 1.5);
+  a.respawn(); assert.deepEqual(a.worldPosition, spawn); assert.equal(a.health, 3);
+});
+
+test('an authored start is used when visible and clear in a manually made room', () => {
+  const mapRoom = room([cell(4, 1)]);
+  const fallback = new PlaySession(mapRoom, () => true).position;
+  mapRoom.objects = [marker('hidden', 'Spawn', 6, 1, { groupId: 'hidden' }),
+    marker('buried', 'Spawn', 4, 1), marker('start', 'Spawn', 8, 1)];
+  const session = new PlaySession(mapRoom, id => id !== 'hidden');
+  assert.deepEqual(session.position, { x: 8.5, y: 1 });
+  mapRoom.objects.pop();
+  assert.deepEqual(new PlaySession(mapRoom, id => id !== 'hidden').position, fallback);
+});
+
+test('paired side portals work both ways and the last checkpoint survives another crossing', () => {
+  const a = room(), b = { ...room(), id: 'neighbor', x: a.x + a.width };
+  a.objects = [marker('start', 'Spawn', 13, 1), portal('east', 'west', 15, 1, 1, 3)];
+  b.objects = [portal('west', 'east', 0, 1, 1, 3), marker('checkpoint', 'Respawn', 2, 1)];
+  const session = new PlaySession(a, () => true, [a, b]);
+  advance(session, 150, { horizontal: 1 });
+  assert.equal(session.room.id, b.id);
+  assert.equal(session.checkpointId, 'checkpoint');
+  advance(session, 250, { horizontal: -1 });
+  assert.equal(session.room.id, a.id);
+  for (let i = 0; i < 3; i++) { session.hit(); advance(session, 60); }
+  assert.equal(session.dead, true);
+  session.respawn();
+  assert.equal(session.room.id, b.id);
+  assert.deepEqual(session.position, { x: 2.5, y: 1 });
+  assert.equal(session.health, 3);
+
+  const blocked = { ...b, foreground: [...b.foreground, cell(0, 1)] };
+  const blockedSession = new PlaySession(a, () => true, [a, blocked]);
+  advance(blockedSession, 150, { horizontal: 1 });
+  assert.equal(blockedSession.room.id, a.id);
+  const removed = { ...b, objects: [] };
+  assert.ok(session.sync([a, removed], () => true));
+  session.respawn();
+  assert.equal(session.room.id, a.id);
+  assert.deepEqual(session.position, { x: 13.5, y: 1 });
+});
+
+test('a shaft can be climbed across a top and bottom portal in both directions', () => {
+  const shaft = Array.from({ length: 11 }, (_, i) => cell(6, i + 1, 'traversal-ladder'));
+  const a = room(shaft), b = { ...room(shaft), id: 'above', y: a.y + a.height };
+  b.foreground = b.foreground.filter(c => c.y !== 0 || c.x !== 6);
+  b.foreground.push(cell(6, 0, 'traversal-ladder'));
+  a.objects = [marker('start', 'Spawn', 6, 1), portal('ceiling', 'floor', 6, 11, 2, 1)];
+  b.objects = [portal('floor', 'ceiling', 6, 0, 2, 1)];
+  const session = new PlaySession(a, () => true, [a, b]);
+  advance(session, 415, { vertical: 1 });
+  assert.equal(session.room.id, b.id);
+  assert.ok(session.position.y > 0);
+  advance(session, 120, { vertical: -1 });
+  assert.equal(session.room.id, a.id);
+  assert.ok(session.position.y < a.height - 1.65);
+});

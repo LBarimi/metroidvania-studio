@@ -173,7 +173,7 @@ await page.addInitScript(() => {
   CanvasRenderingContext2D.prototype.fillRect = function(x, y, width, height) {
     if (x === 0 && y === 0 && Math.abs(width - this.canvas.clientWidth) < 1 && Math.abs(height - this.canvas.clientHeight) < 1) {
       if (this.canvas.id === 'map-canvas') window.__renderBench.fullFrames.map++;
-      if (this.canvas.id === 'mini-canvas') window.__renderBench.fullFrames.mini++;
+      if (this.canvas.id === 'minimap-drawing-canvas') window.__renderBench.fullFrames.mini++;
     }
     return nativeFillRect.call(this, x, y, width, height);
   };
@@ -805,8 +805,8 @@ try {
   let activeFrames = await page.evaluate(() => structuredClone(window.__renderBench.fullFrames));
   assert.equal(activeFrames.mini, 0, 'The hidden MiniMap canvas must not redraw on state updates.');
 
-  await page.locator('#tabs').getByRole('button', { name: '미니맵 보기', exact: true }).click();
-  await page.locator('#mini-canvas').waitFor({ state: 'visible' });
+  await page.locator('#minimap-drawing-tab').click();
+  await page.locator('#minimap-drawing-canvas').waitFor({ state: 'visible' });
   await page.waitForTimeout(100);
   await page.evaluate(() => { window.__renderBench.fullFrames.map = 0; window.__renderBench.fullFrames.mini = 0; });
   deliverIncremental = true;

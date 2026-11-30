@@ -274,7 +274,8 @@ export class MiniMap {
     const bounds = this.drag || this.generationStart !== null ? null : this.chipBounds();
     const blocked = bounds !== null && !this.free(bounds, this.moving?.room.id);
     this.canvas.classList.toggle('chip-blocked', blocked);
-    let selection = this.state.selection.roomId;
+    const selection = this.state.selection.roomId;
+    let preview: Room | undefined;
     if (this.edit && bounds && !blocked) {
       const original = this.moving?.room;
       const chip: Room = original ? { ...original, ...bounds } : {
@@ -286,7 +287,7 @@ export class MiniMap {
       rooms.set(chip.id, chip);
       const existing = original ? connections.filter(c => c.roomAId !== chip.id && c.roomBId !== chip.id) : connections;
       connections = existing.concat(previewConnections(chip, rooms.values()));
-      selection = chip.id;
+      preview = chip;
     }
     const hasDrawing = visible.some(room => this.shape(room));
     if (hasDrawing) connections = connections.flatMap(connection => this.clipConnection(connection, rooms));
@@ -297,7 +298,7 @@ export class MiniMap {
     }
     const thickness = this.outlineWidth * this.scale / STYLE_SCALE;
     const walls = new Path2D();
-    const opacity = (room: Room) => roomOpacity(room.id, selection);
+    const opacity = (room: Room) => room === preview ? 1 : roomOpacity(room.id, selection);
     for (const room of rooms.values()) {
       const rect = this.rect(room), shape = this.shape(room);
       ctx.globalAlpha = room.visible ? 1 : .4;
@@ -343,12 +344,17 @@ export class MiniMap {
     ctx.fillStyle = '#ffffff'; ctx.fill(walls);
     if (this.showNames) { ctx.font = '11px system-ui'; ctx.textAlign = 'center'; for (const room of rooms.values()) { const p = this.anchor(room); ctx.fillStyle = '#000c'; ctx.fillRect(p.x - ctx.measureText(room.name).width / 2 - 4, p.y - 8, ctx.measureText(room.name).width + 8, 16); ctx.fillStyle = dimColor('#ffffff', opacity(room)); ctx.fillText(room.name, p.x, p.y + 4); } }
     ctx.globalAlpha = 1;
-    const selected = rooms.get(selection || ''); if (selected && selected !== arriving) { const p = this.anchor(selected); ctx.fillStyle = '#000'; ctx.fillRect(p.x - 4, p.y - 4, 8, 8); ctx.fillStyle = '#fff16c'; ctx.fillRect(p.x - 3, p.y - 3, 6, 6); }
     if (bounds && blocked) {
       const rect = this.rect(bounds);
       ctx.save(); ctx.strokeStyle = '#ff7474'; ctx.fillStyle = 'rgba(224,84,84,.24)'; ctx.lineWidth = 2;
       ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
       ctx.setLineDash([5, 3]); ctx.strokeRect(rect.x, rect.y, rect.width, rect.height); ctx.restore();
+    }
+    const selected = rooms.get(selection || '');
+    if (selected && selected !== arriving) {
+      const p = this.anchor(selected);
+      ctx.fillStyle = '#000'; ctx.fillRect(p.x - 4, p.y - 4, 8, 8);
+      ctx.fillStyle = '#fff16c'; ctx.fillRect(p.x - 3, p.y - 3, 6, 6);
     }
   }
   private chipBounds(): Rect | null {

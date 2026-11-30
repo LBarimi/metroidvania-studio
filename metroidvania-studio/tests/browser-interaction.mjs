@@ -284,10 +284,6 @@ try {
   await page.keyboard.press('Escape'); await nextPaint();
   assert.equal(await page.locator('#preview-maximize').getAttribute('aria-pressed'), 'false');
   assert.deepEqual(await page.locator('#map-canvas').boundingBox(), editCanvas);
-  await page.locator('#minimap-tab').click();
-  assert.equal(await page.locator('#game-preview').isVisible(), false);
-  await page.locator('#tabs button').first().click();
-  assert.equal(await page.locator('#game-preview').isVisible(), true);
   // The dedicated browser-game-preview suite also covers live strokes, independent
   // panning, cache reuse, frame fitting, DPI, collapse persistence and camera settings.
   await page.locator('#preview-collapse').click();
@@ -296,6 +292,7 @@ try {
   const bounds = await page.locator('#map-canvas').boundingBox();
   const point = (x, y) => ({ x: bounds.x + bounds.width / 2 + (x - 20) * 32, y: bounds.y + bounds.height / 2 - (y - 12) * 32 });
   const strokeStart = point(14.5, 12.5), strokeEnd = point(20.5, 12.5), beforeStroke = await state();
+  await page.waitForFunction(revision => Number(document.querySelector('#status-revision').textContent.slice(1)) >= revision, beforeStroke.revision);
   const strokeMid = point(17.5, 12.5), strokeSamples = [strokeStart, strokeMid, strokeEnd];
   const blankPixels = await Promise.all(strokeSamples.map(canvasPixel)), blankPixel = blankPixels[0]; commandActions.length = 0; commandRequests.length = 0;
   await page.evaluate(() => {
@@ -620,19 +617,20 @@ try {
   await page.keyboard.press('Control+z'); current = await eventually(s => s.document.rooms[0].objects.length === 1, 'Trigger erasure undo failed.'); await clientAt(current.revision);
   await page.getByRole('button', { name: '방의 오브젝트 모두 지우기', exact: true }).click();
   await page.locator('dialog .accent').click(); current = await eventually(s => s.document.rooms[0].objects.length === 0, 'Clear room objects did not work.'); await clientAt(current.revision); checks.push('room object clear');
-  const beforeMiniView = await state(); commandActions.length = 0; commandRequests.length = 0;
-  await page.locator('#tabs').getByRole('button', { name: '미니맵 보기', exact: true }).click();
-  await page.locator('#mini-canvas').waitFor({ state: 'visible' }); await page.waitForTimeout(150);
-  assert.equal(await page.locator('#undo').isDisabled(), true, 'MiniMap must disable Undo.');
-  assert.equal(await page.locator('#redo').isDisabled(), true, 'MiniMap must disable Redo.');
-  assert.equal(await page.locator('#inspector-toggle').isDisabled(), true, 'MiniMap must disable inspector authoring controls.');
+  const beforeGameView = await state(); commandActions.length = 0; commandRequests.length = 0;
+  await page.locator('#game-tab').click();
+  await page.locator('#game-screen-canvas').waitFor({ state: 'visible' }); await page.waitForTimeout(150);
+  assert.equal(await page.locator('#undo').isDisabled(), true, 'Game screen must disable Undo.');
+  assert.equal(await page.locator('#redo').isDisabled(), true, 'Game screen must disable Redo.');
+  assert.equal(await page.locator('#inspector-toggle').isDisabled(), true, 'Game screen must disable inspector authoring controls.');
   for (const shortcut of ['u', 'Delete', 'Backspace', 'Control+z', 'Control+y', 'Control+c', 'Control+x', 'Control+v', 'Control+a'])
     await page.keyboard.press(shortcut);
   await page.waitForTimeout(100);
-  const afterMiniShortcuts = await state();
-  assertWorkspaceUnchanged(afterMiniShortcuts, beforeMiniView, 'MiniMap authoring shortcuts must not change server state.');
-  assert.deepEqual(commandActions, [], 'MiniMap authoring shortcuts must send no command.');
-  await page.screenshot({ path: path.join(root, '.local/logs/ExternalEditor-MiniMap-Test.png') });
+  const afterGameShortcuts = await state();
+  assertWorkspaceUnchanged(afterGameShortcuts, beforeGameView, 'Game screen authoring shortcuts must not change server state.');
+  assert.deepEqual(commandActions, [], 'Game screen authoring shortcuts must send no command.');
+  await page.screenshot({ path: path.join(root, '.local/logs/ExternalEditor-GameScreen-Test.png') });
+  await page.keyboard.press('Escape');
   const miniPage = await context.newPage(); await miniPage.goto(base + '/?view=minimap');
   await miniPage.locator('#room-list button').first().waitFor({ state: 'attached' });
   await miniPage.locator('#mini-canvas').waitFor({ state: 'visible' });
@@ -641,7 +639,7 @@ try {
   for (const shortcut of ['Delete', 'Control+z', 'Control+c', 'Control+x', 'Control+v']) await miniPage.keyboard.press(shortcut);
   await miniPage.waitForTimeout(100);
   assertWorkspaceUnchanged((await state()), beforeStandaloneShortcuts, 'Standalone MiniMap shortcuts must remain read-only.');
-  checks.push('embedded and separate MiniMap are read-only');
+  checks.push('Game screen and legacy minimap keep authoring shortcuts read-only');
   await miniPage.close();
   await page.locator('#language').selectOption('EN');
   const editorTab = page.getByRole('button', { name: 'Map editor', exact: true });

@@ -1,5 +1,6 @@
 import { openProjectBundleDialog } from './project-bundle.js';
 import { GamePreview } from './game-preview.js';
+import { PlayScreen } from './play-screen.js';
 import { renderPaletteGroups, paletteGroupName, expandPaletteGroup } from './palette-groups.js';
 import type { EditorPaletteGroup } from './types.js';
 import { openPaletteDialog } from './palette-dialog.js';
@@ -26,7 +27,7 @@ import type { State, Room, Point, SpriteRect, Property, MapObject, CommandExpect
 
 const locale = new Locale(), api = new EditorApi(key => locale.t(key));
 let standalone = new URLSearchParams(location.search).get('view') === 'minimap';
-type ViewMode = 'map' | 'minimap' | 'drawing';
+type ViewMode = 'map' | 'minimap' | 'drawing' | 'game';
 let viewMode: ViewMode = standalone ? 'minimap' : 'map';
 let fitGeneratedMap = false;
 let inspectorHidden = localStorage.getItem('mapstudio.inspectorHidden') === 'true';
@@ -116,9 +117,15 @@ drawingCanvas.id = 'minimap-drawing-canvas'; drawingCanvas.className = 'mini-can
 el('mini-canvas').after(drawingCanvas);
 const generateButton = button('', prepareGeneration);
 generateButton.id = 'minimap-generate'; generateButton.hidden = true;
+const playButton = button('', startSelectedRoom);
+playButton.id = 'play-room'; playButton.hidden = true;
+playButton.append(text('span', '', 'play-icon'));
+const overlayActions = text('div', '', 'canvas-overlay-actions');
+overlayActions.append(playButton, generateButton);
 const canvasOverlays = text('div', '', 'canvas-overlays');
-canvasOverlays.append(generateButton, preview.element);
-drawingCanvas.after(canvasOverlays);
+canvasOverlays.append(overlayActions, preview.element);
+const play = new PlayScreen(map, () => { updatePlayControls(); preview.setVisible(viewMode === 'map' && !play.active); });
+drawingCanvas.after(canvasOverlays, play.element);
 const drawingPanel = text('aside', '', 'inspector minimap-drawing-panel'); drawingPanel.hidden = true;
 el('inspector').after(drawingPanel);
 const chipPalette = text('aside', '', 'minimap-chip-palette');
@@ -142,7 +149,7 @@ const chipTools: MinimapEditTools = {
   }
 };
 const drawing = new MiniMap(drawingCanvas,
-  id => { if (state?.selection.roomId !== id) void run('selectRoom', { id }).catch(error => toast(error)); },
+  id => { if (state?.selection.roomId !== id || !state.selection.roomIds.includes(id)) void run('selectRoom', { id }).catch(error => toast(error)); },
   id => { void editMiniRoom(id).catch(error => toast(error)); }, chipTools);
 
 const regionPresetKey = 'mapstudio.minimap.regionColorPresets';
@@ -611,20 +618,41 @@ function drawChrome(): void {
       }), null, button(locale.t('about'), aboutDialog)]));
   const editorTab = button(locale.t('editor'), () => switchView('map')); editorTab.id = 'map-tab';
   const drawingTab = button(locale.t('minimapDraw'), () => switchView('drawing')); drawingTab.id = 'minimap-drawing-tab';
-  const minimapTab = button(locale.t('minimap'), () => switchView('minimap')); minimapTab.id = 'minimap-tab';
-  const tabs = el('tabs'); tabs.replaceChildren(editorTab, drawingTab, minimapTab,
-    button('↗ ' + locale.t('popout'), () => { window.open(new URL('?view=minimap', location.href), '_blank', 'noopener'); }, 'ghost'), text('div', '', 'spacer'), inspectorToggle);
+  const gameTab = button(locale.t('gameScreen'), () => switchView('game')); gameTab.id = 'game-tab';
+  el('tabs').replaceChildren(editorTab, drawingTab, gameTab, text('div', '', 'spacer'), inspectorToggle);
   drawDrawingPanel();
   generateButton.textContent = locale.t('proceduralGeneration');
+  playButton.title = locale.t('playSelectedRoom'); playButton.setAttribute('aria-label', playButton.title);
+  play.canvas.title = locale.t('playControls'); play.canvas.setAttribute('aria-label', play.canvas.title);
   updateView(); drawPanels(true); renderInspector(true);
+}
+function selectedPlayRoom(): Room | undefined {
+  const room = activeRoom(state);
+  return room && state?.selection.roomIds.includes(room.id) ? room : undefined;
+}
+function updatePlayControls(): void {
+  const room = selectedPlayRoom();
+  playButton.hidden = !room || !(viewMode === 'drawing' || viewMode === 'map' && !map.cameraPreview && play.roomId !== room.id);
+}
+async function startSelectedRoom(): Promise<void> {
+  await map.settled(); await api.settled();
+  const room = selectedPlayRoom(); if (!state || !room) return;
+  if (!await play.start(state, room)) throw new Error(locale.t('playSpriteUnavailable'));
+  if (state) play.sync(state);
+  if (!play.active) return;
+  viewMode = 'game'; updateView(); play.canvas.focus();
 }
 async function switchView(next: ViewMode): Promise<void> {
   if (next !== 'map' && map.cameraPreview) map.gameView(false);
   const fromChips = viewMode === 'drawing';
+  if (next === 'game' && !play.active && selectedPlayRoom()) { await startSelectedRoom(); return; }
   viewMode = next; updateView();
   if (next === 'minimap') mini.fit();
   if (next === 'drawing') drawing.fit();
-  if (next === 'map' && fitGeneratedMap) {
+  if (next === 'game') play.canvas.focus();
+  if (next === 'map' && play.position) {
+    const p = play.position; map.center = { x: p.x, y: p.y + .9 }; map.requestDraw(); el('map-canvas').focus();
+  } else if (next === 'map' && fitGeneratedMap) {
     map.fit(); fitGeneratedMap = false;
   } else if (fromChips && next === 'map') {
     await api.settled();
@@ -635,23 +663,25 @@ function updateView(): void {
   const brand = locale.t('brand');
   if (brand !== 'brand') document.title = standalone ? `${brand} · ${locale.t('minimap')}` : brand;
   app.classList.toggle('standalone-app', standalone);
-  const miniMode = viewMode === 'minimap', drawingMode = viewMode === 'drawing', mapMode = viewMode === 'map';
+  const miniMode = viewMode === 'minimap', drawingMode = viewMode === 'drawing', mapMode = viewMode === 'map', gameMode = viewMode === 'game';
   const cameraPreview = mapMode && map.cameraPreview;
   const viewOnly = !mapMode || cameraPreview;
   const workspace = el('workspace'); workspace.classList.toggle('inspector-hidden', inspectorHidden); workspace.classList.toggle('minimap-mode', miniMode); workspace.classList.toggle('minimap-drawing-mode', drawingMode); workspace.classList.toggle('standalone', standalone); workspace.classList.toggle('camera-preview', cameraPreview);
+  workspace.classList.toggle('game-mode', gameMode);
   el<HTMLButtonElement>('inspector-toggle').disabled = viewOnly;
   el<HTMLCanvasElement>('map-canvas').hidden = !mapMode; el<HTMLCanvasElement>('mini-canvas').hidden = !miniMode;
   drawingCanvas.hidden = !drawingMode; drawingPanel.hidden = !drawingMode; chipPalette.hidden = !drawingMode;
-  generateButton.hidden = miniMode || cameraPreview;
-  map.setActive(mapMode); mini.setActive(miniMode); drawing.setActive(drawingMode); preview.setVisible(mapMode); preview.updateLabels();
-  for (const [id, selected] of [['map-tab', mapMode], ['minimap-tab', miniMode], ['minimap-drawing-tab', drawingMode]] as const) {
+  generateButton.hidden = miniMode || gameMode || cameraPreview;
+  map.setActive(mapMode); mini.setActive(miniMode); drawing.setActive(drawingMode); preview.setVisible(mapMode && !play.active); preview.updateLabels();
+  play.setView(gameMode ? 'game' : mapMode && !cameraPreview ? 'map' : 'paused'); updatePlayControls();
+  for (const [id, selected] of [['map-tab', mapMode], ['game-tab', gameMode], ['minimap-drawing-tab', drawingMode]] as const) {
     const tab = el(id); tab.classList.toggle('active', selected); tab.setAttribute('aria-pressed', String(selected));
   }
-  el<HTMLButtonElement>('undo').disabled = (miniMode || cameraPreview) || !state?.canUndo;
-  el<HTMLButtonElement>('redo').disabled = (miniMode || cameraPreview) || !state?.canRedo;
+  el<HTMLButtonElement>('undo').disabled = (miniMode || gameMode || cameraPreview) || !state?.canUndo;
+  el<HTMLButtonElement>('redo').disabled = (miniMode || gameMode || cameraPreview) || !state?.canRedo;
   el<HTMLButtonElement>('room-merge-action').disabled = !canRestructureRoom('merge');
   el<HTMLButtonElement>('room-split-action').disabled = !canRestructureRoom('split');
-  if (drawingMode) { cameraControls = undefined; drawStatus(); return; }
+  if (drawingMode || gameMode) { cameraControls = undefined; drawStatus(); return; }
   const toolbar = el('view-toolbar'); toolbar.replaceChildren(button('⊞ ' + locale.t('fit'), () => { if (miniMode) mini.fit(); else if (map.cameraPreview) { map.gameView(false); updateView(); requestAnimationFrame(() => map.fit()); } else map.fit(); }), button('⌾ ' + locale.t('frameRoom'), () => miniMode ? mini.frameRoom() : map.frameRoom()));
   cameraControls = undefined;
   if (!miniMode) {
@@ -1166,7 +1196,8 @@ function renderStatus(point: Point): void {
   const sizeHint = locale.t('statusSizeHint') + (sizesPending ? '\n' + locale.t('statusSizePending') : '');
   if (sizes.title !== sizeHint) sizes.title = sizeHint;
   const view = map.viewportSize, scale = map.overview ? map.pixelScale.toFixed(2) : String(map.pixelScale), camera = map.cameraProfile;
-  if (viewMode !== 'map') statusText('status-camera', locale.t(viewMode === 'drawing' ? 'minimapDraw' : 'minimap'));
+  if (viewMode === 'game') statusText('status-camera', camera ? `${camera.referenceWidth}×${camera.referenceHeight} · PPU ${camera.ppu}` : locale.t('gameScreen'));
+  else if (viewMode !== 'map') statusText('status-camera', locale.t(viewMode === 'drawing' ? 'minimapDraw' : 'minimap'));
   else if (map.cameraPreview && camera) statusText('status-camera', `${locale.t('camera')} · ${camera.referenceWidth}×${camera.referenceHeight} · ×${scale} · ${locale.t('cameraSize')} ${camera.orthographicSize.toFixed(3)} · PPU ${camera.ppu}`);
   else statusText('status-camera', `${map.overview ? locale.t('overview') : locale.t('editView')} · ×${scale} · ${locale.t('visibleArea')} ${view.x.toFixed(2)}×${view.y.toFixed(2)} · PPU ${camera?.ppu || 16}`);
   const revision = el('status-revision');
@@ -1185,7 +1216,7 @@ function stateChanged(): void {
   else if (!state.notice && lastNotice && el('toast').textContent === lastNotice) {
     el('toast').hidden = true; clearTimeout(toastTimer);
   }
-  lastNotice = state.notice || ''; map.setState(state); mini.setState(state); drawing.setState(state); cameraControls?.update(map.cameraProfile); queuePanels(); drawStatus();
+  lastNotice = state.notice || ''; map.setState(state); mini.setState(state); drawing.setState(state); play.sync(state); updatePlayControls(); cameraControls?.update(map.cameraProfile); queuePanels(); drawStatus();
 }
 api.addEventListener('state', stateChanged); api.addEventListener('busy', () => drawStatus()); api.addEventListener('error', event => toast((event as CustomEvent).detail));
 api.addEventListener('connection', () => drawStatus()); api.addEventListener('offline', () => drawStatus());
@@ -1201,11 +1232,16 @@ document.addEventListener('keydown', event => {
   if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
   const key = shortcutKey(event), mod = event.ctrlKey || event.metaKey;
   if (!key) return;
-  if (key === 'escape' && preview.maximized) { event.preventDefault(); preview.setMaximized(false); el('map-canvas').focus(); return; }
+  if (key === 'escape' && viewMode === 'map' && !play.active && preview.maximized) { event.preventDefault(); preview.setMaximized(false); el('map-canvas').focus(); return; }
   if (event.altKey && !mod && ['f', 'e', 'h'].includes(key)) { event.preventDefault(); el<HTMLButtonElement>(key === 'f' ? 'file-menu-button' : key === 'e' ? 'edit-menu-button' : 'help-menu-button').click(); return; }
   if (document.querySelector('.menu-popup:not([hidden])')) return;
   const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || (event.target as HTMLElement)?.isContentEditable;
   if (typing && !(key === 's' && mod)) return;
+  if (!mod && !event.altKey && (viewMode === 'game' && (event.target === play.canvas || key === 'escape')
+    || play.active && viewMode === 'map' && event.target === el('map-canvas'))) {
+    if (key === 'escape') { event.preventDefault(); play.stop(); void switchView('map'); return; }
+    if (play.press(event)) { event.preventDefault(); return; }
+  }
   if (viewMode === 'drawing') {
     if (key === 'escape') { event.preventDefault(); drawing.cancelInteraction(); return; }
     if (mod && ['z', 'y'].includes(key)) {
@@ -1235,12 +1271,15 @@ document.addEventListener('keydown', event => {
     else await run('delete', {}, expectation);
   };
   else if (key === 'escape') action = () => { if (viewMode === 'map' && map.cameraPreview) { map.gameView(false); updateView(); } else if (viewMode === 'minimap') mini.cancelInteraction(); else { map.selectRoomTarget(null); map.cancel(); void run('cancel').catch(() => undefined); } };
-  else if (!mod && key === 'f') action = () => viewMode === 'minimap' ? mini.frameRoom() : map.frameRoom();
+  else if (!mod && key === 'f' && viewMode !== 'game') action = () => viewMode === 'minimap' ? mini.frameRoom() : map.frameRoom();
   else if (!mod && key === 'b') action = () => option({ tool: 3,
     ...(!tileLayer(state?.selection.layer ?? 0) ? { layer: 0, groupId: '' } : {}) });
   else if (!mod && toolKeys.includes(key) && toolAvailable(toolKeys.indexOf(key), state?.selection.layer ?? 0)) action = () => option({ tool: toolKeys.indexOf(key) });
   if (action) { event.preventDefault(); Promise.resolve().then(action).catch(error => toast(error)); }
 });
+window.addEventListener('keyup', event => play.release(event.key));
+window.addEventListener('blur', () => play.releaseKeys());
+document.addEventListener('focusin', event => { if (event.target !== play.canvas && event.target !== el('map-canvas')) play.releaseKeys(); });
 window.addEventListener('beforeunload', event => {
   if (!standalone && (state?.dirty || fileBusy || api.pending > 0 || map.hasPendingWork)) { event.preventDefault(); event.returnValue = ''; }
 });
@@ -1248,7 +1287,7 @@ window.addEventListener('pagehide', event => {
   // A persisted page remains live in the back-forward cache. For a real unload,
   // stop polling and rendering without aborting an edit request already in flight.
   if (event.persisted) return;
-  cancelAnimationFrame(uiRaf); cancelAnimationFrame(statusRaf); api.stop(false); preview.dispose(); map.dispose(); mini.dispose(); drawing.dispose();
+  cancelAnimationFrame(uiRaf); cancelAnimationFrame(statusRaf); api.stop(false); play.dispose(); preview.dispose(); map.dispose(); mini.dispose(); drawing.dispose();
 });
 drawChrome();
 void locale.load().then(() => { languageVersion++; drawChrome(); }).catch(error => toast(error));
