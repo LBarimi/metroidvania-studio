@@ -26,13 +26,18 @@ async function dimensions(width, height, ppu) {
     return canvas.width === w && canvas.height === h && canvas.dataset.cameraPpu === String(p);
   }, [width, height, ppu]);
 }
-async function inTopRow(button, viewport, centered = true) {
-  const [b, c, generate] = await Promise.all([button.boundingBox(), viewport.boundingBox(),
+async function inTopRow(button, viewport, inspectorOverlays = false) {
+  const [b, c, row, icon, generate] = await Promise.all([button.boundingBox(), viewport.boundingBox(),
+    page.locator('.canvas-overlay-actions').boundingBox(), button.locator('.play-icon').boundingBox(),
     page.locator('#minimap-generate').boundingBox()]);
-  assert.ok(b && c && generate);
-  if (centered) assert.ok(Math.abs(b.x + b.width / 2 - c.x - c.width / 2) <= 1);
+  assert.ok(b && c && row && icon && generate);
+  const centerX = rect => rect.x + rect.width / 2;
+  const centerY = rect => rect.y + rect.height / 2;
+  assert.ok(Math.abs(centerX(b) - centerX(row)) <= 1);
+  if (!inspectorOverlays) assert.ok(Math.abs(centerX(b) - centerX(c)) <= 1);
+  assert.ok(Math.abs(centerX(icon) - centerX(b)) <= 1 && Math.abs(centerY(icon) - centerY(b)) <= 1);
   assert.ok(Math.abs(b.y - c.y - 10) <= 1);
-  assert.ok(Math.abs(b.y + b.height / 2 - generate.y - generate.height / 2) <= 1);
+  assert.ok(Math.abs(centerY(b) - centerY(generate)) <= 1);
   assert.ok(b.x + b.width < generate.x);
 }
 
@@ -62,7 +67,7 @@ try {
   assert.equal(await page.getByRole('button', { name: /Open separate view/ }).count(), 0);
   await inTopRow(play, editor);
   await page.setViewportSize({ width: 800, height: 940 });
-  await inTopRow(play, editor, false);
+  await inTopRow(play, editor, true);
   await page.setViewportSize({ width: 1440, height: 940 });
   await editor.focus(); await page.keyboard.press('Escape');
   await play.waitFor({ state: 'hidden' });

@@ -621,7 +621,7 @@ function drawChrome(): void {
   const gameTab = button(locale.t('gameScreen'), () => switchView('game')); gameTab.id = 'game-tab';
   el('tabs').replaceChildren(editorTab, drawingTab, gameTab, text('div', '', 'spacer'), inspectorToggle);
   drawDrawingPanel();
-  generateButton.textContent = locale.t('proceduralGeneration');
+  generateButton.title = generateButton.textContent = locale.t('proceduralGeneration');
   playButton.title = locale.t('playSelectedRoom'); playButton.setAttribute('aria-label', playButton.title);
   play.canvas.title = locale.t('playControls'); play.canvas.setAttribute('aria-label', play.canvas.title);
   updateView(); drawPanels(true); renderInspector(true);
