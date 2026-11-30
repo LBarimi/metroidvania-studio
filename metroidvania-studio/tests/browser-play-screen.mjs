@@ -58,7 +58,8 @@ try {
   assert.deepEqual(await projectImage.body(), override);
   await page.goto(base);
   const editor = page.locator('#map-canvas'), game = page.locator('#game-screen-canvas');
-  const play = page.locator('#play-room');
+  const play = page.locator('#play-room'), hud = page.locator('#play-minimap');
+  const stop = page.getByRole('button', { name: 'Stop playtest' });
   const room = page.locator('#room-list button').first();
   await room.waitFor();
   await page.locator('#language').selectOption('EN');
@@ -78,12 +79,25 @@ try {
   assert.equal(await page.locator('#game-tab').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('#game-preview').isVisible(), false);
   await dimensions(320, 180, 16); await hasHead('game-screen-canvas');
+  await stop.waitFor({ state: 'visible' });
+  await hud.waitFor({ state: 'visible' });
+  const [screen, mini, control] = await Promise.all([page.locator('#game-screen').boundingBox(), hud.boundingBox(), stop.boundingBox()]);
+  assert.ok(Math.abs(screen.x + screen.width - mini.x - mini.width - 10) <= 1);
+  assert.ok(Math.abs(mini.y - screen.y - 10) <= 1 && Math.abs(control.y - mini.y) <= 1);
+  assert.ok(Math.abs(control.x + control.width / 2 - (screen.x + screen.width / 2)) <= 1);
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('#play-minimap');
+    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    for (let i = 0; i < data.length; i += 4) if (data[i] === 255 && data[i + 1] === 241 && data[i + 2] === 108) return true;
+    return false;
+  });
 
   const firstJump = await game.evaluate(c => c.toDataURL());
   await page.keyboard.press('Space'); await page.waitForTimeout(160);
   assert.notEqual(await game.evaluate(c => c.toDataURL()), firstJump);
   await page.waitForTimeout(700);
   await page.locator('#map-tab').click(); await hasHead('map-canvas');
+  await hud.waitFor({ state: 'hidden' }); await stop.waitFor({ state: 'visible' });
   assert.equal(await editor.evaluate(c => document.activeElement === c), true);
   const beforeEditorMove = await editor.evaluate(c => c.toDataURL());
   await page.keyboard.down('ArrowRight'); await page.waitForTimeout(240); await page.keyboard.up('ArrowRight');
@@ -92,7 +106,8 @@ try {
   assert.deepEqual((await state()).document, original, 'Play must not change the map.');
 
   await page.keyboard.press('Enter'); await hasHead('game-screen-canvas');
-  await page.keyboard.press('Escape'); await editor.waitFor({ state: 'visible' });
+  await stop.click(); await editor.waitFor({ state: 'visible' }); await hud.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Play selected room' }).waitFor({ state: 'visible' });
 
   await page.locator('#camera-ppu').selectOption('32');
   await page.waitForFunction(async () => (await (await fetch('/api/state')).json()).camera.ppu === 32);
@@ -129,7 +144,10 @@ try {
         commandId: crypto.randomUUID(), expectedInstanceId: instanceId, expectedRevision: revision }) });
     assert.ok(response.ok, await response.text());
   }
-  const shownRoom = id => page.waitForFunction(id => document.querySelector('#game-screen-canvas').dataset.roomId === id, id);
+  const shownRoom = id => page.waitForFunction(id => document.querySelector('#game-screen-canvas').dataset.roomId === id
+    && document.querySelector('#play-minimap').dataset.roomId === id, id);
+  const tallRoom = { ...linkedRoom('playtest-tall', 0, [{ ...object('1', 'Spawn', 15), y: 15 }]),
+    width: 32, height: 36, foreground: Array.from({ length: 32 }, (_, x) => ({ x, y: 14, shape: 0, material: 'terrain', groupId: '' })) };
   try {
     await load(twoRooms); await page.reload();
     await room.click(); await play.click(); await shownRoom(first);
@@ -138,10 +156,33 @@ try {
     await page.keyboard.down('ArrowLeft'); await shownRoom(first); await page.keyboard.up('ArrowLeft');
     await page.keyboard.press('Enter'); await shownRoom(second);
     assert.deepEqual((await state()).document, twoRooms);
+
+    await load({ ...original, rooms: [tallRoom] }); await page.reload();
+    await page.evaluate(async () => {
+      const { MapCanvas } = await import('/map-canvas.js');
+      const render = MapCanvas.prototype.renderGamePreview;
+      window.playCameraY = [];
+      MapCanvas.prototype.renderGamePreview = function (canvas, center, damage, room) {
+        if (room) window.playCameraY.push(center.y);
+        return render.call(this, canvas, center, damage, room);
+      };
+    });
+    await room.click(); await play.click(); await shownRoom(tallRoom.id);
+    const baseY = await page.evaluate(() => window.playCameraY.at(-1));
+    await page.keyboard.press('Space'); await page.waitForTimeout(850);
+    const jump = await page.evaluate(() => window.playCameraY.splice(0));
+    assert.ok(jump.length >= 5 && jump.every(y => Math.abs(baseY - y) <= 1 / 16), 'The scenery should stay still through a regular jump.');
+    for (const [key, direction] of [['ArrowUp', 1], ['ArrowDown', -1]]) {
+      await page.keyboard.down(key); await page.waitForTimeout(120);
+      assert.ok(Math.abs((await page.evaluate(() => window.playCameraY.at(-1))) - baseY) <= 1 / 16, 'A short press should keep the camera centered.');
+      await page.waitForFunction(([center, sign]) => (window.playCameraY.at(-1) - center) * sign > 1, [baseY, direction]);
+      await page.keyboard.up(key);
+      await page.waitForFunction(center => Math.abs(window.playCameraY.at(-1) - center) <= 1 / 16, baseY);
+    }
   } finally { await load(original); }
 
   assert.deepEqual(errors, []);
-  console.log('Room play, native camera, legacy portal traversal, checkpoint return and minimap launch passed.');
+  console.log('Stop control, live minimap, camera steadiness and look controls, portal traversal and checkpoints passed.');
 } finally {
   await browser.close();
   if (installedOverride) {

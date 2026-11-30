@@ -1,4 +1,5 @@
 import { GameCamera } from './game-camera.js';
+import { MiniMap } from './minimap.js';
 import { PlaySession } from './play-session.js';
 import type { PlayMotion } from './play-session.js';
 import type { MapCanvas } from './map-canvas.js';
@@ -22,6 +23,8 @@ type PlayView = 'map' | 'game' | 'paused';
 export class PlayScreen {
   readonly element = document.createElement('div');
   readonly canvas = document.createElement('canvas');
+  readonly minimapCanvas = document.createElement('canvas');
+  private readonly minimap = new MiniMap(this.minimapCanvas);
   private readonly camera = new GameCamera();
   private cameraY: number | undefined;
   private anchorY = 0;
@@ -46,7 +49,9 @@ export class PlayScreen {
     this.map = map; this.changed = changed;
     this.element.id = 'game-screen'; this.element.hidden = true;
     this.canvas.id = 'game-screen-canvas'; this.canvas.tabIndex = 0;
-    this.element.append(this.canvas);
+    this.minimapCanvas.id = 'play-minimap'; this.minimapCanvas.hidden = true;
+    this.minimapCanvas.setAttribute('role', 'img');
+    this.element.append(this.canvas, this.minimapCanvas);
     this.resize = new ResizeObserver(() => { this.layout(); this.drawGame(); });
     this.resize.observe(this.element);
     this.image.src = '/sample-man.png';
@@ -55,13 +60,13 @@ export class PlayScreen {
   }
 
   get active(): boolean { return this.session !== null; }
-  get roomId(): string | undefined { return this.session?.room.id; }
   get position(): Point | undefined { return this.session?.worldPosition; }
 
   async start(state: State, room: Room): Promise<boolean> {
     if (!await this.imageReady) return false;
     this.instance = state.instanceId; this.revision = state.documentRevision;
     this.session = new PlaySession(room, this.groupVisibility(state), state.document.rooms);
+    this.minimap.setState(state);
     this.releaseKeys(); this.lastActor = ''; this.cameraY = undefined;
     this.follow(); this.map.requestDraw(); this.changed(); this.schedule();
     return true;
@@ -71,6 +76,7 @@ export class PlayScreen {
     if (!this.session) return;
     const room = state.document.rooms.find(candidate => candidate.id === this.session!.room.id);
     if (this.instance !== state.instanceId || !room) { this.stop(); return; }
+    this.minimap.setState(state);
     if (this.revision !== state.documentRevision || this.session.room !== room) {
       this.revision = state.documentRevision;
       if (!this.session.sync(state.document.rooms, this.groupVisibility(state))) { this.stop(); return; }
@@ -82,6 +88,7 @@ export class PlayScreen {
   setView(mode: PlayView): void {
     if (this.mode !== mode) { this.mode = mode; this.releaseKeys(); this.previous = 0; this.cameraY = undefined; }
     this.element.hidden = mode !== 'game';
+    this.updateMinimap();
     if (mode === 'paused') { cancelAnimationFrame(this.frame); this.frame = 0; }
     else this.schedule();
     if (mode === 'game') { this.layout(); this.follow(); this.drawGame(); }
@@ -110,10 +117,17 @@ export class PlayScreen {
   stop(): void {
     this.session = null; this.releaseKeys(); this.previous = 0;
     cancelAnimationFrame(this.frame); this.frame = 0;
+    this.updateMinimap();
     this.map.requestDraw(); this.changed(); this.drawGame();
   }
 
-  dispose(): void { this.stop(); this.resize.disconnect(); this.map.drawPlayer = null; }
+  dispose(): void { this.stop(); this.resize.disconnect(); this.minimap.dispose(); this.map.drawPlayer = null; }
+
+  private updateMinimap(): void {
+    const visible = this.mode === 'game' && this.active;
+    this.minimapCanvas.hidden = !visible;
+    this.minimap.setActive(visible);
+  }
 
   private groupVisibility(state: State): (id: string) => boolean {
     const groups = new Map(state.document.layerGroups.map(group => [group.id, group]));
@@ -203,7 +217,10 @@ export class PlayScreen {
     if (this.mode !== 'game') return;
     if (this.session) {
       const room = this.session.room;
-      if (this.canvas.dataset.roomId !== room.id) this.canvas.dataset.roomId = room.id;
+      if (this.canvas.dataset.roomId !== room.id) {
+        this.canvas.dataset.roomId = room.id;
+        this.minimap.highlightRoom(room.id);
+      }
       this.map.renderGamePreview(this.canvas, this.camera.center, undefined, room);
     } else {
       delete this.canvas.dataset.roomId;

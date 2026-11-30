@@ -918,13 +918,30 @@ dialog::backdrop { background: #050505b8; }
 #play-room:hover { border-color: #5ab777; color: #e1ffe9; background: #306044; }
 #play-room:active { background: #1c3929; }
 #play-room:focus-visible { outline-color: #8ce5a5; }
-#play-room[hidden], #game-screen[hidden] { display: none; }
+#play-room.playing { border-color: #b3635b; color: #ffccc7; background: #552f30; }
+#play-room.playing:hover { border-color: #d97e74; background: #6b3939; }
+#play-room.playing:active { background: #452628; }
+#play-room.playing:focus-visible { outline-color: #f8a9a0; }
+#play-room[hidden], #game-screen[hidden], #play-minimap[hidden] { display: none; }
 .play-icon { width: 14px; height: 14px; background: currentColor; clip-path: polygon(26% 7%, 94% 50%, 26% 93%); }
+#play-room.playing .play-icon { clip-path: inset(2px round 1.5px); }
 .workspace.game-mode { grid-template-columns: minmax(0, 1fr); }
 .workspace.game-mode .sidebar, .workspace.game-mode .inspector,
 .workspace.game-mode .view-toolbar { display: none; }
 #game-screen { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; background: #111; }
 #game-screen-canvas { display: block; image-rendering: pixelated; outline: none; }
+#play-minimap {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: min(260px, 36%);
+  height: clamp(88px, 22vh, 168px);
+  outline: 1px solid #424448;
+  border-radius: 4px;
+  box-shadow: 0 4px 12px #0008;
+  opacity: .92;
+  pointer-events: none;
+}
 .game-mode + .statusbar #status-coordinates, .game-mode + .statusbar #status-layer,
 .game-mode + .statusbar #status-room-sizes { display: none; }
 .canvas-overlays:has(.game-preview.maximized:not([hidden])) { inset: 0; }

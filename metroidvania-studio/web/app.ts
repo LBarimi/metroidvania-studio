@@ -117,7 +117,7 @@ drawingCanvas.id = 'minimap-drawing-canvas'; drawingCanvas.className = 'mini-can
 el('mini-canvas').after(drawingCanvas);
 const generateButton = button('', prepareGeneration);
 generateButton.id = 'minimap-generate'; generateButton.hidden = true;
-const playButton = button('', startSelectedRoom);
+const playButton = button('', () => play.active ? stopPlay() : startSelectedRoom());
 playButton.id = 'play-room'; playButton.hidden = true;
 playButton.append(text('span', '', 'play-icon'));
 const overlayActions = text('div', '', 'canvas-overlay-actions');
@@ -622,8 +622,8 @@ function drawChrome(): void {
   el('tabs').replaceChildren(editorTab, drawingTab, gameTab, text('div', '', 'spacer'), inspectorToggle);
   drawDrawingPanel();
   generateButton.title = generateButton.textContent = locale.t('proceduralGeneration');
-  playButton.title = locale.t('playSelectedRoom'); playButton.setAttribute('aria-label', playButton.title);
   play.canvas.title = locale.t('playControls'); play.canvas.setAttribute('aria-label', play.canvas.title);
+  play.minimapCanvas.setAttribute('aria-label', locale.t('minimap'));
   updateView(); drawPanels(true); renderInspector(true);
 }
 function selectedPlayRoom(): Room | undefined {
@@ -631,8 +631,18 @@ function selectedPlayRoom(): Room | undefined {
   return room && state?.selection.roomIds.includes(room.id) ? room : undefined;
 }
 function updatePlayControls(): void {
-  const room = selectedPlayRoom();
-  playButton.hidden = !room || !(viewMode === 'drawing' || viewMode === 'map' && !map.cameraPreview && play.roomId !== room.id);
+  const editor = viewMode === 'drawing' || viewMode === 'map' && !map.cameraPreview;
+  playButton.hidden = play.active ? viewMode === 'minimap' : !(editor && selectedPlayRoom());
+  playButton.classList.toggle('playing', play.active);
+  const label = locale.t(play.active ? 'stopPlaytest' : 'playSelectedRoom');
+  playButton.title = label;
+  playButton.setAttribute('aria-label', label);
+}
+async function stopPlay(): Promise<void> {
+  play.stop();
+  if (viewMode === 'game') await switchView('map');
+  if (viewMode === 'map') el('map-canvas').focus();
+  if (viewMode === 'drawing') drawingCanvas.focus();
 }
 async function startSelectedRoom(): Promise<void> {
   await map.settled(); await api.settled();
@@ -1239,7 +1249,7 @@ document.addEventListener('keydown', event => {
   if (typing && !(key === 's' && mod)) return;
   if (!mod && !event.altKey && (viewMode === 'game' && (event.target === play.canvas || key === 'escape')
     || play.active && viewMode === 'map' && event.target === el('map-canvas'))) {
-    if (key === 'escape') { event.preventDefault(); play.stop(); void switchView('map'); return; }
+    if (key === 'escape') { event.preventDefault(); void stopPlay(); return; }
     if (play.press(event)) { event.preventDefault(); return; }
   }
   if (viewMode === 'drawing') {
