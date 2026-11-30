@@ -4,9 +4,9 @@
 
 Select a room and press the green play button in **Map editor** or **Edit minimap**. Sample Man starts at a clear **Spawn** marker in that room, or at a repeatable open spot if the room has no usable marker. The camera follows the player and uses the resolution and PPU from the Map editor toolbar. Switch back to **Map editor** to keep playing in the editor canvas.
 
-Use **←/→** to walk, **Shift** to run, and **Space** to jump. Use **↑/↓** on ladders and **↓+Space** to drop through one-way platforms. **X** tests a hit, **Enter** respawns after death, and **Esc** ends play. The play session leaves the map and its Undo history intact.
+Use **←/→** to walk, **Shift** to run, and **Space** to jump. Use **↑/↓** on ladders and **↓+Space** to drop through one-way platforms. **Esc** ends play. The play session leaves the map and its Undo history intact.
 
-Walk toward a linked side exit or hold **↑/↓** at a linked shaft exit to cross into the adjoining room. Touch a **Respawn point** to set your checkpoint. After death, **Enter** returns you to the last checkpoint you touched, even if it is in another room. Before reaching a checkpoint, you return to the room where you started.
+Walk toward a linked side exit or hold **↑/↓** at a linked shaft exit to cross into the adjoining room. Matching portals in older maps also work when their openings line up across a shared edge. Touch a **Respawn point** to set your checkpoint. Press **Enter** to return to the last checkpoint you touched, even if it is in another room. Before reaching a checkpoint, **Enter** returns you to your starting position.
 
 ## Editing preview
 
