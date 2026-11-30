@@ -1,5 +1,15 @@
 # Game Preview
 
+## Play a room
+
+Select a room and press the green play button in **Map editor** or **Edit minimap**. Sample Man starts at a clear **Spawn** marker in that room, or at a repeatable open spot if the room has no usable marker. The camera follows the player and uses the resolution and PPU from the Map editor toolbar. Switch back to **Map editor** to keep playing in the editor canvas.
+
+Use **←/→** to walk, **Shift** to run, and **Space** to jump. Use **↑/↓** on ladders and **↓+Space** to drop through one-way platforms. **X** tests a hit, **Enter** respawns after death, and **Esc** ends play. The play session leaves the map and its Undo history intact.
+
+Walk toward a linked side exit or hold **↑/↓** at a linked shaft exit to cross into the adjoining room. Touch a **Respawn point** to set your checkpoint. After death, **Enter** returns you to the last checkpoint you touched, even if it is in another room. Before reaching a checkpoint, you return to the room where you started.
+
+## Editing preview
+
 Game Preview sits in the upper-right corner of the map canvas. It shows the selected room using the map's PPU and reference resolution while you continue editing. Tile strokes appear before you release the mouse. Other rooms, the editing grid, room borders and selection handles are hidden in Preview.
 
 - Use **−** to collapse the window and **+** to expand it.

@@ -10,7 +10,9 @@ Room title handles and resize handles work on every layer. Locked rooms remain p
 
 Spawn, Respawn point, Portal and Invisible wall all paint one object per 16-pixel tile cell along the cursor path. Occupied cells on the same object layer are skipped, including hidden or locked groups. Each cell keeps its own unique ID; one Undo reverses the entire stroke. Painting stays inside the starting room. Existing larger regions remain intact. Invisible walls are translucent blue in the editor and hidden in Game Preview.
 
-Engine imports preserve each region's ID, definition, bounds and description. Portal detection is independent of numbered trigger events; no room transition or collision callback is installed automatically. Old portal event properties remain in imported data for compatibility but are ignored.
+Procedural tilemap generation stores the matching entrance's object ID in each portal's `targetPortalId` property. The [game screen](game-preview.md#play-a-room) uses reciprocal links to move between rooms. A portal painted by hand starts without a link.
+
+Engine imports preserve each region's ID, definition, bounds and description. Games that use an engine import implement their own room transitions. Portal detection is independent of numbered trigger events. Old portal event properties remain in imported data for compatibility.
 
 | Engine | Portal | Invisible wall |
 | --- | --- | --- |
@@ -28,7 +30,7 @@ In SDL, use these polygons in your game's collision handling. In every engine, t
 3. Once is checked for new triggers. Uncheck it to allow repeated event requests within a manager session. Existing trigger settings are preserved.
 4. Enter a Description and click Apply properties.
 
-Descriptions appear at the center of objects and trigger regions in the map editor. They are hidden in Game Preview. Portals have a description, but no Event or Once setting. They never dispatch through the trigger manager, including when imported JSON contains old event properties. Your game decides what happens on portal contact.
+Descriptions appear at the center of objects and trigger regions in the map editor. They are hidden in Game Preview. Portals expose a description in the inspector and work independently of Event and Once settings, including when imported JSON contains old event properties.
 
 `None` means unassigned. Old free-text event values remain in imported maps and are shown as existing events. Select a numbered event before requesting them through a runtime manager.
 
