@@ -71,6 +71,31 @@ test('side input keeps the ladder grip and makes Space jump off in that directio
   }
 });
 
+test('holding Up during a ladder jump catches the ladder on the first falling step', () => {
+  const terrain = room(Array.from({ length: 9 }, (_, y) => cell(6, y + 1, 'traversal-ladder')));
+  terrain.objects = [marker('start', 'Spawn', 6, 1)];
+  const held = new PlaySession(terrain, () => true);
+  const released = new PlaySession(terrain, () => true);
+  for (const session of [held, released]) {
+    advance(session, 60, { vertical: 1 });
+    assert.ok(session.onLadder);
+  }
+  advance(held, 1, { vertical: 1, jump: true });
+  advance(released, 1, { jump: true });
+  for (let frame = 0; frame < 120 && released.motion === 'jump-up'; frame++) {
+    assert.equal(held.motion, 'jump-up');
+    assert.deepEqual(held.position, released.position);
+    advance(held, 1, { vertical: 1 });
+    advance(released, 1);
+  }
+  assert.equal(released.motion, 'jump-down');
+  assert.equal(held.motion, 'climb');
+  assert.ok(held.onLadder);
+  const caughtAt = held.position.y;
+  advance(held, 12, { vertical: 1 });
+  assert.ok(held.position.y > caughtAt);
+});
+
 test('descending onto a solid or one-way platform releases the ladder', () => {
   for (const floor of ['terrain', 'traversal-floor']) {
     const terrain = room(Array.from({ length: 9 }, (_, row) => cell(6, row + 1, row === 3 ? floor : 'traversal-ladder')));

@@ -5,6 +5,7 @@ export interface PlayInput { horizontal: number; vertical: number; jump: boolean
 
 const ladder = 'traversal-ladder', platform = 'traversal-floor';
 const halfWidth = .34, height = 1.65, epsilon = 1e-6;
+const gravity = 31;
 const key = (x: number, y: number) => `${x}:${y}`;
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 const portalTarget = (portal: MapObject) => portal.properties.find(p => p.key === 'targetPortalId')?.value;
@@ -154,10 +155,15 @@ export class PlaySession {
     const jumpedFromLadder = jump && this.climbing;
     if (!vertical || rung?.x !== this.detachedRung) this.detachedRung = undefined;
     if (jumpedFromLadder && vertical) this.detachedRung = rung?.x;
+    const regrabOnFall = vertical > 0 && !horizontal && !this.grounded && this.velocity - gravity * dt < 0;
     if (!rung || jump) this.climbing = false;
-    else if (vertical && rung.x !== this.detachedRung) {
+    else if (vertical && (rung.x !== this.detachedRung || regrabOnFall)) {
       const aligned = { ...this.position, x: rung.x + .5 };
-      if (!this.solidAt(aligned)) { this.climbing = true; this.position.x = aligned.x; }
+      if (!this.solidAt(aligned)) {
+        this.climbing = true;
+        this.position.x = aligned.x;
+        this.detachedRung = undefined;
+      }
     }
     if (this.climbing) {
       this.velocity = this.drop = 0; this.grounded = false;
@@ -177,7 +183,7 @@ export class PlaySession {
     }
     const beforeX = this.position.x;
     this.moveX(horizontal * (run ? 8 : 5) * dt);
-    this.velocity = Math.max(-29, this.velocity - 31 * dt);
+    this.velocity = Math.max(-29, this.velocity - gravity * dt);
     this.grounded = false;
     this.moveY(this.velocity * dt);
     this.setMotion(!this.grounded ? this.velocity > 0 ? 'jump-up' : 'jump-down'
