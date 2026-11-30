@@ -46,7 +46,7 @@ export class PlayScreen {
     this.element.append(this.canvas);
     this.resize = new ResizeObserver(() => { this.layout(); this.drawGame(); });
     this.resize.observe(this.element);
-    this.image.src = '/api/asset?path=Textures%2Fcharacter%2Fanimation%2Fsample-man.png';
+    this.image.src = '/sample-man.png';
     this.imageReady = this.image.decode().then(() => this.image.naturalWidth >= size * 15 && this.image.naturalHeight >= size * 8, () => false);
     this.map.drawPlayer = (ctx, toScreen, scale) => this.drawActor(ctx, toScreen, scale);
   }

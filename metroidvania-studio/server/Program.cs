@@ -184,6 +184,7 @@ app.MapPost("/api/native-map/write", async (HttpRequest request) =>
 });
 app.MapGet("/api/files", () => Results.Json(files.List()));
 app.MapGet("/api/locale", () => Results.File(Path.Combine(studioRoot, "metroidvania-studio/localization/MetroidvaniaStudioLocale.csv"), "text/csv; charset=utf-8"));
+app.MapGet("/sample-man.png", () => Results.File(Path.Combine(studioRoot, "samples/textures/character/animation/sample-man.png"), "image/png"));
 app.MapGet("/api/asset", (string path, HttpContext context) =>
 {
     context.Response.Headers.CacheControl = "no-store";

@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = process.env.METROIDVANIA_STUDIO_BASE_URL;
 assert.equal(process.env.METROIDVANIA_STUDIO_TEST_ISOLATED, '1');
+const workspace = process.env.METROIDVANIA_STUDIO_TEST_PROJECT_ROOT;
+assert.ok(workspace);
+const projectAtlas = path.join(workspace, 'Textures', 'character', 'animation', 'sample-man.png');
 const browser = await chromium.launch({ channel: process.env.METROIDVANIA_STUDIO_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined), headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 940 }, locale: 'en-US', deviceScaleFactor: 2 });
 const errors = [];
@@ -31,7 +36,21 @@ async function inTopRow(button, viewport, centered = true) {
   assert.ok(b.x + b.width < generate.x);
 }
 
+let savedAtlas;
+let installedOverride = false;
 try {
+  // A project texture with the same name can be a different size from the bundled animation atlas.
+  savedAtlas = await readFile(projectAtlas).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  const override = await readFile(new URL('../../samples/textures/traversal/ladder.png', import.meta.url));
+  await mkdir(path.dirname(projectAtlas), { recursive: true });
+  installedOverride = true;
+  await writeFile(projectAtlas, override);
+  const projectImage = await page.request.get(new URL('/api/asset?path=Textures%2Fcharacter%2Fanimation%2Fsample-man.png', base).href);
+  assert.ok(projectImage.ok());
+  assert.deepEqual(await projectImage.body(), override);
   await page.goto(base);
   const editor = page.locator('#map-canvas'), game = page.locator('#game-screen-canvas');
   const play = page.locator('#play-room');
@@ -127,4 +146,10 @@ try {
 
   assert.deepEqual(errors, []);
   console.log('Room play, native camera, portal traversal, checkpoint respawn and minimap launch passed.');
-} finally { await browser.close(); }
+} finally {
+  await browser.close();
+  if (installedOverride) {
+    if (savedAtlas === null) await rm(projectAtlas, { force: true });
+    else await writeFile(projectAtlas, savedAtlas);
+  }
+}
