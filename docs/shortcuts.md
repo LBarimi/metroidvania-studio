@@ -68,7 +68,7 @@ Press a tool key while editing the canvas. **B** also switches to the foreground
 
 ## Minimap
 
-Both minimap tabs support panning, zooming and opening a room. Place, move and remove chips in **Edit minimap**.
+**Edit minimap** supports panning, zooming and opening rooms. Use it to place, move or remove room chips.
 
 | Action | Input |
 | --- | --- |
@@ -79,7 +79,6 @@ Both minimap tabs support panning, zooming and opening a room. Place, move and r
 | Move room | `Left drag` |
 | Remove a room chip | `Right click` |
 | Undo | `Ctrl / ⌘ + Z` |
-| Frame room (View minimap) | `F` |
 
 ## Game Preview and menus
 

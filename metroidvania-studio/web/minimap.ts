@@ -51,11 +51,15 @@ export class MiniMap {
   private wheelDelta = 0;
   private wheelDirection = 0;
   private wheelReset = 0;
-  private select: (id: string) => void;
+  private readonly readOnly: boolean;
+  private highlightedRoomId?: string;
+  private zoomToRoom = false;
   private shapes = new WeakMap<Room, MinimapShape | null>();
-  constructor(canvas: HTMLCanvasElement, select: (id: string) => void, open: (id: string) => void = () => {}, edit?: MinimapEditTools) {
-    this.canvas = canvas; this.select = select; this.edit = edit;
+  constructor(canvas: HTMLCanvasElement, select?: (id: string) => void, open: (id: string) => void = () => {}, edit?: MinimapEditTools) {
+    this.canvas = canvas; this.readOnly = !select; this.edit = edit;
     const ctx = canvas.getContext('2d', { alpha: false }); if (!ctx) throw new Error('Canvas2D unavailable'); this.ctx = ctx;
+    this.resize = new ResizeObserver(() => this.readOnly ? this.fit() : this.requestDraw()); this.resize.observe(canvas);
+    if (!select) return;
     const options = { signal: this.abort.signal };
     canvas.tabIndex = 0;
     canvas.addEventListener('contextmenu', e => e.preventDefault(), options);
@@ -76,7 +80,7 @@ export class MiniMap {
         if (room && edit && !room.locked) {
           this.moving = { pointerId: e.pointerId, room, start: world, state: this.state };
           canvas.setPointerCapture(e.pointerId);
-        } else if (room) this.select(room.id);
+        } else if (room) select(room.id);
         else if (edit) {
           const bounds = this.chipBounds();
           if (bounds && this.free(bounds)) edit.place(bounds, this.state);
@@ -101,7 +105,7 @@ export class MiniMap {
         const bounds = this.chipBounds();
         if (bounds && (bounds.x !== move.room.x || bounds.y !== move.room.y)) {
           if (this.free(bounds, move.room.id)) edit.move(move.room.id, bounds.x - move.room.x, bounds.y - move.room.y, move.state);
-        } else this.select(move.room.id);
+        } else select(move.room.id);
       }
       if (move?.pointerId === e.pointerId || this.drag?.id === e.pointerId) this.cancelInteraction();
     }, options);
@@ -117,7 +121,6 @@ export class MiniMap {
       e.preventDefault(); open(room.id);
     }, options);
     canvas.addEventListener('wheel', e => this.wheel(e), { ...options, passive: false });
-    this.resize = new ResizeObserver(() => this.requestDraw()); this.resize.observe(canvas);
   }
   get interacting(): boolean { return this.drag !== null || this.moving !== null; }
   setActive(active: boolean): void {
@@ -125,7 +128,7 @@ export class MiniMap {
     this.active = active;
     if (!active) { this.generationStart = null; this.cancelInteraction(); this.resetWheel(); cancelAnimationFrame(this.raf); this.raf = 0; return; }
     if (this.edit && this.state) this.grid = roomGrid(this.state.document.rooms);
-    if (!this.initialized && this.state?.document.rooms.length) { this.initialized = true; this.fit(); }
+    if ((!this.initialized || this.readOnly) && this.state?.document.rooms.length) this.fit();
     else this.requestDraw();
   }
   cancelInteraction(): void {
@@ -155,8 +158,16 @@ export class MiniMap {
     if (previous?.instanceId !== state.instanceId || previous?.documentRevision !== state.documentRevision) this.generationStart = null;
     this.state = state;
     if (this.edit && this.active && previous?.document.rooms !== state.document.rooms) this.grid = roomGrid(state.document.rooms);
-    if (this.active && !this.initialized && state.document.rooms.length) { this.initialized = true; this.fit(); }
+    if (this.active && state.document.rooms.length && (!this.initialized || (this.readOnly && changed))) this.fit();
     else if (changed) this.requestDraw();
+  }
+  highlightRoom(id: string, zoomToRoom = false): void {
+    if (this.highlightedRoomId === id && this.zoomToRoom === zoomToRoom) return;
+    this.highlightedRoomId = id;
+    this.zoomToRoom = zoomToRoom;
+    this.canvas.dataset.roomId = id;
+    if (zoomToRoom) this.fit();
+    else this.requestDraw();
   }
   showGeneration(): void {
     this.cancelInteraction();
@@ -177,7 +188,17 @@ export class MiniMap {
     for (const room of rooms) { x = Math.min(x, room.x); y = Math.min(y, room.y); right = Math.max(right, room.x + room.width); top = Math.max(top, room.y + room.height); }
     if (this.edit) { x -= 32; y -= 32; right += 32; top += 32; }
     this.center = { x: (x + right) / 2, y: (y + top) / 2 };
-    this.scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, Math.min(Math.max(1, bounds.width - 90) / Math.max(1, right - x), Math.max(1, bounds.height - 90) / Math.max(1, top - y)))); this.requestDraw();
+    const padding = this.readOnly ? 18 : 90;
+    const scaleToFit = (width: number, height: number) =>
+      Math.min(Math.max(1, bounds.width - padding) / Math.max(1, width), Math.max(1, bounds.height - padding) / Math.max(1, height));
+    let scale = scaleToFit(right - x, top - y);
+    const focus = this.zoomToRoom ? rooms.find(room => room.id === this.highlightedRoomId) : undefined;
+    if (focus) {
+      this.center = { x: focus.x + focus.width / 2, y: focus.y + focus.height / 2 };
+      scale = Math.max(scale, scaleToFit(Math.max(48, focus.width * 1.55), Math.max(32, focus.height * 1.55)));
+    }
+    this.scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
+    this.requestDraw();
   }
   frameRoom(): void { const r = this.state?.document.rooms.find(r => r.id === this.state?.selection.roomId); if (r) this.center = { x: r.x + r.width / 2, y: r.y + r.height / 2 }; this.requestDraw(); }
   private point(event: MouseEvent): Point { const r = this.canvas.getBoundingClientRect(); return { x: event.clientX - r.left, y: event.clientY - r.top }; }
@@ -274,7 +295,8 @@ export class MiniMap {
     const bounds = this.drag || this.generationStart !== null ? null : this.chipBounds();
     const blocked = bounds !== null && !this.free(bounds, this.moving?.room.id);
     this.canvas.classList.toggle('chip-blocked', blocked);
-    let selection = this.state.selection.roomId;
+    const selection = this.highlightedRoomId ?? this.state.selection.roomId;
+    let preview: Room | undefined;
     if (this.edit && bounds && !blocked) {
       const original = this.moving?.room;
       const chip: Room = original ? { ...original, ...bounds } : {
@@ -286,7 +308,7 @@ export class MiniMap {
       rooms.set(chip.id, chip);
       const existing = original ? connections.filter(c => c.roomAId !== chip.id && c.roomBId !== chip.id) : connections;
       connections = existing.concat(previewConnections(chip, rooms.values()));
-      selection = chip.id;
+      preview = chip;
     }
     const hasDrawing = visible.some(room => this.shape(room));
     if (hasDrawing) connections = connections.flatMap(connection => this.clipConnection(connection, rooms));
@@ -297,7 +319,7 @@ export class MiniMap {
     }
     const thickness = this.outlineWidth * this.scale / STYLE_SCALE;
     const walls = new Path2D();
-    const opacity = (room: Room) => roomOpacity(room.id, selection);
+    const opacity = (room: Room) => room === preview ? 1 : roomOpacity(room.id, selection);
     for (const room of rooms.values()) {
       const rect = this.rect(room), shape = this.shape(room);
       ctx.globalAlpha = room.visible ? 1 : .4;
@@ -343,12 +365,17 @@ export class MiniMap {
     ctx.fillStyle = '#ffffff'; ctx.fill(walls);
     if (this.showNames) { ctx.font = '11px system-ui'; ctx.textAlign = 'center'; for (const room of rooms.values()) { const p = this.anchor(room); ctx.fillStyle = '#000c'; ctx.fillRect(p.x - ctx.measureText(room.name).width / 2 - 4, p.y - 8, ctx.measureText(room.name).width + 8, 16); ctx.fillStyle = dimColor('#ffffff', opacity(room)); ctx.fillText(room.name, p.x, p.y + 4); } }
     ctx.globalAlpha = 1;
-    const selected = rooms.get(selection || ''); if (selected && selected !== arriving) { const p = this.anchor(selected); ctx.fillStyle = '#000'; ctx.fillRect(p.x - 4, p.y - 4, 8, 8); ctx.fillStyle = '#fff16c'; ctx.fillRect(p.x - 3, p.y - 3, 6, 6); }
     if (bounds && blocked) {
       const rect = this.rect(bounds);
       ctx.save(); ctx.strokeStyle = '#ff7474'; ctx.fillStyle = 'rgba(224,84,84,.24)'; ctx.lineWidth = 2;
       ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
       ctx.setLineDash([5, 3]); ctx.strokeRect(rect.x, rect.y, rect.width, rect.height); ctx.restore();
+    }
+    const selected = rooms.get(selection || '');
+    if (selected && selected !== arriving) {
+      const p = this.anchor(selected);
+      ctx.fillStyle = '#000'; ctx.fillRect(p.x - 4, p.y - 4, 8, 8);
+      ctx.fillStyle = '#fff16c'; ctx.fillRect(p.x - 3, p.y - 3, 6, 6);
     }
   }
   private chipBounds(): Rect | null {

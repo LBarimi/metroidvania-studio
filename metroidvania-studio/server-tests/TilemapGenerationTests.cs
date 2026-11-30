@@ -33,6 +33,7 @@ internal static class TilemapGenerationTests
                 && c.material != MapTilemapGenerator.Ladder && c.material != MapTilemapGenerator.Floor)) throw new Exception("Wrong region terrain.");
         }
         if (levels.Count != 3) throw new Exception("Expected increasing difficulty along the route.");
+        CheckPlayMarkers(map);
         var easy = Generate("easy", "biome-rock");
         var hard = Generate("hard", "biome-rock");
         int LadderCount(MapDocument doc) => doc.rooms.Sum(r => r.foreground.Count(c => c.material == MapTilemapGenerator.Ladder));
@@ -42,6 +43,7 @@ internal static class TilemapGenerationTests
         var selection = redraw.rooms.Where((_, i) => i % 3 != 0).Select(r => r.id).ToHashSet();
         MapTilemapGenerator.RandomizeSelected(redraw, selection, materials, 371);
         CheckPassages(redraw);
+        CheckPlayMarkers(redraw);
         foreach (var original in map.rooms)
         {
             var result = redraw.rooms.Single(r => r.id == original.id);
@@ -83,6 +85,30 @@ internal static class TilemapGenerationTests
             throw new Exception("The wide-room palette should include raised galleries with a separate lower route.");
         MapDocumentStore.Serialize(Generate("easy", "biome-rock", 1024, ["64x64"]));
         MapDocumentStore.Serialize(Generate("progressive", "biome-ancient-ruins", 1024, ["64x64"]));
+        var singleRoom = new MapDocument { rooms = MapMinimapGenerator.Generate(1, ["8x8"], ["#827661"], false, 12) };
+        MapTilemapGenerator.Fill(singleRoom, materials, "auto", "normal", 12);
+        CheckPlayMarkers(singleRoom);
+    }
+
+    private static void CheckPlayMarkers(MapDocument map)
+    {
+        foreach (var room in map.rooms)
+        {
+            var markers = room.objects.Where(o => o.definition is "Spawn" or "Respawn").ToArray();
+            if (markers.Count(o => o.definition == "Spawn") != (room == map.rooms[0] ? 1 : 0) ||
+                markers.Count(o => o.definition == "Respawn") != 1 ||
+                markers.Select(o => (o.x, o.y)).Distinct().Count() != markers.Length)
+                throw new Exception("Expected a distinct start marker in the first room and one checkpoint per room.");
+            foreach (var marker in markers)
+            {
+                int x = (int)marker.x, y = (int)marker.y;
+                string? Material(int row) => room.GetCell(MapLayer.ForegroundTiles, x, row)?.material;
+                bool Clear(int row) => Material(row) is null or MapTilemapGenerator.Ladder or MapTilemapGenerator.Floor;
+                if (!room.Contains(x, y) || !room.Contains(x, y + 1) || !Clear(y) || !Clear(y + 1) ||
+                    Material(y - 1) is null or MapTilemapGenerator.Ladder)
+                    throw new Exception("A play marker is blocked or has no landing.");
+            }
+        }
     }
 
     private static bool HasGallery(MapRoom room)
@@ -103,6 +129,7 @@ internal static class TilemapGenerationTests
         var rooms = doc.rooms.ToDictionary(r => r.id);
         foreach (var edge in MiniMapGeometry.GetConnections(doc))
         {
+            var pair = new List<MapObject>(2);
             foreach (string id in new[] { edge.RoomAId, edge.RoomBId })
             {
                 var r = rooms[id];
@@ -114,15 +141,20 @@ internal static class TilemapGenerationTests
                 var portal = r.objects.Single(o => o.definition == "Portal" && o.x == x && o.y == y);
                 if (portal.layer != MapLayer.Entities || portal.width != (edge.Vertical ? 1 : 2)
                     || portal.height != (edge.Vertical ? 3 : 1)) throw new Exception("Portal does not cover the entrance in " + id);
+                pair.Add(portal);
             }
+            for (int i = 0; i < pair.Count; i++)
+                if (pair[i].properties.Single(p => p.key == MapTilemapGenerator.PortalTargetProperty).value != pair[1 - i].id)
+                    throw new Exception("A generated portal must link back to its matching entrance.");
         }
         foreach (var room in doc.rooms)
         {
             var cells = room.foreground.ToDictionary(c => (c.x, c.y), c => c.material);
             string? At(int x, int y) => cells.GetValueOrDefault((x, y));
             bool Space(int x, int y) => At(x,y) is null or MapTilemapGenerator.Floor or MapTilemapGenerator.Ladder;
-            if (room.objects.Count != exits[room.id].Count) throw new Exception("Unexpected portal in " + room.id);
-            foreach (var portal in room.objects)
+            var portalObjects = room.objects.Where(o => o.definition == "Portal").ToArray();
+            if (portalObjects.Length != exits[room.id].Count) throw new Exception("Unexpected portal in " + room.id);
+            foreach (var portal in portalObjects)
                 for (int y = (int)portal.y; y < portal.y + portal.height; y++)
                     for (int x = (int)portal.x; x < portal.x + portal.width; x++)
                         if (!room.Contains(x,y) || !Space(x,y)) throw new Exception("Portal overlaps a wall in " + room.id);

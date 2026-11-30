@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { verifyMiniMap } from './browser-minimap.mjs';
+import { minimapWalls, verifyMiniMap } from './browser-minimap.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = process.env.METROIDVANIA_STUDIO_BASE_URL;
@@ -19,10 +19,10 @@ try {
   await page.locator('#room-list button').first().waitFor();
   await verifyMiniMap(page);
   const before = await state();
-  const edit = page.locator('#minimap-drawing-tab'), view = page.locator('#minimap-tab');
+  const edit = page.locator('#minimap-drawing-tab'), map = page.locator('#map-tab');
   const canvas = page.locator('#minimap-drawing-canvas');
   assert.equal(await edit.textContent(), 'Edit minimap');
-  assert.equal(await view.textContent(), 'View minimap');
+  assert.equal(await page.locator('#minimap-tab').textContent(), 'View minimap');
   await edit.click(); await frame();
   assert.equal(await page.locator('.sidebar').isVisible(), false);
   const chips = await page.locator('.minimap-chip-list button').evaluateAll(nodes => nodes.map(node => node.dataset.chip));
@@ -56,6 +56,7 @@ try {
     const p = at(x + .35, y + .35); return page.mouse.click(p.x, p.y, { button });
   };
   const pixels = () => canvas.evaluate(c => c.toDataURL());
+  const wallPixels = () => minimapWalls(canvas);
   const hoverAt = async (x, y) => { const p = at(x, y); await page.mouse.move(p.x, p.y); await frame(); };
   const undo = async () => {
     await page.locator('#edit-menu-button').click();
@@ -83,33 +84,33 @@ try {
   const sample = point => canvas.evaluate((c, p) => {
     const box = c.getBoundingClientRect(), px = Math.round((p.x - box.x) * c.width / box.width);
     const py = Math.round((p.y - box.y) * c.height / box.height);
-    return c.getContext('2d').getImageData(px, py, 1, 1).data[0];
+    return [...c.getContext('2d').getImageData(px, py, 1, 1).data].slice(0, 3);
   }, point);
-  assert.equal(await sample(gridPoint), 0x32);
-  assert.equal(await sample(cellPoint), 0);
+  assert.equal((await sample(gridPoint))[0], 0x32);
+  assert.equal((await sample(cellPoint))[0], 0);
 
   // The cursor keeps its world position across zoom, including in a negative grid cell.
   const bottom = Math.floor(Math.min(...before.document.rooms.map(r => r.y)) / 8) * 8 - 16;
   await hoverAt(x + 5, bottom + 3);
   await page.mouse.wheel(0, -120); await frame();
-  const zoomPreview = await pixels();
+  const zoomPreview = await wallPixels();
   const zoomRoom = await write('roomAdd', async () => { await page.mouse.down(); await page.mouse.up(); });
   const negativeRoom = zoomRoom.document.rooms.find(room => room.id === zoomRoom.selection.roomId);
   assert.deepEqual([negativeRoom.x, negativeRoom.y], [x, bottom]);
-  assert.ok(zoomPreview === await pixels());
-  await undo(); await view.click(); await edit.click(); await frame();
+  assert.ok(zoomPreview === await wallPixels());
+  await undo(); await map.click(); await edit.click(); await frame();
 
   // Clicking anywhere inside the first grid cell places exactly one room even if the mouse is dragged.
   for (const id of chips) {
     const [w, h] = id.split('x').map(Number);
     await page.locator('[data-chip="' + w + 'x' + h + '"]').click();
     await hoverAt(x + 3.4, y + 2.6);
-    const preview = await pixels();
+    const preview = await wallPixels();
     const added = await write('roomAdd', async () => {
       const q = at(x + 7, y + 4);
       await page.mouse.down(); await page.mouse.move(q.x, q.y, { steps: 6 }); await page.mouse.up();
     });
-    assert.ok(preview === await pixels(), 'The preview and committed canvas must have identical pixels for ' + w + 'x' + h);
+    assert.ok(preview === await wallPixels(), 'Preview walls match the placed room for ' + w + 'x' + h);
     const room = added.document.rooms.find(r => r.id === added.selection.roomId);
     assert.deepEqual([room.x,room.y,room.width,room.height], [x,y,w,h]);
     assert.equal(added.document.rooms.length, before.document.rooms.length + 1);
@@ -121,10 +122,20 @@ try {
   await page.locator('[data-chip="16x8"]').click();
   const first = await write('roomAdd', () => clickAt(x, y));
   const firstId = first.selection.roomId;
+  const marker = [255, 241, 108], firstCenter = at(x + 8, y + 4), secondCenter = at(x + 24, y + 4);
+  assert.deepEqual(await sample(firstCenter), marker);
   await hoverAt(x + 19, y + 2);
-  const connectedPreview = await pixels();
+  assert.deepEqual(await sample(firstCenter), marker, 'The selected room keeps its marker while previewing a placement.');
+  assert.notDeepEqual(await sample(secondCenter), marker, 'A placement preview is not selected.');
+  const selectedPanel = page.locator('#minimap-selected-room');
+  await selectedPanel.hover(); await frame();
+  assert.ok(await selectedPanel.isVisible());
+  assert.deepEqual(await sample(firstCenter), marker, 'The selected room keeps its marker outside the canvas.');
+  await hoverAt(x + 19, y + 2);
+  const connectedPreview = await wallPixels();
   const second = await write('roomAdd', () => clickAt(x + 19, y + 2));
-  assert.ok(connectedPreview === await pixels(), 'Shared walls and doorways match before and after stamping.');
+  assert.ok(connectedPreview === await wallPixels(), 'Shared walls and doorways match before and after stamping.');
+  assert.deepEqual(await sample(secondCenter), marker, 'The marker moves to the newly placed room.');
   assert.notEqual(firstId, second.selection.roomId);
   assert.equal(second.document.rooms.length, before.document.rooms.length + 2);
   const deleted = await write('roomDelete', () => clickAt(x + 3, y + 3, 'right'));

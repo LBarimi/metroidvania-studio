@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
+import { minimapWalls } from './browser-minimap.mjs';
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = process.env.METROIDVANIA_STUDIO_BASE_URL;
 assert.equal(process.env.METROIDVANIA_STUDIO_TEST_ISOLATED, '1');
@@ -42,7 +43,7 @@ async function verifyExistingRoomGrid(page, sample) {
   assert.deepEqual((await state()).document, sample.document);
   await page.locator('[data-chip="8x8"]').click();
   await move(102.7, 9); await frame();
-  const pixels = () => canvas.evaluate(c => c.toDataURL());
+  const pixels = () => minimapWalls(canvas);
   const preview = await pixels();
   const added = await write('roomAdd', async () => { await page.mouse.down(); await page.mouse.up(); });
   const chip = added.document.rooms.find(r => r.id === added.selection.roomId);
@@ -89,12 +90,18 @@ try {
   if (output) { await mkdir(output, { recursive: true }); await page.screenshot({ path: path.join(output, 'starter-world.png') }); }
   await verifyExistingRoomGrid(page, sample);
   if (output) await page.locator('#minimap-drawing-canvas').screenshot({ path: path.join(output, 'starter-minimap-grid.png') });
-  await page.locator('#minimap-tab').click(); await page.locator('#mini-canvas').waitFor({ state: 'visible' }); await page.waitForTimeout(200);
-  if (output) await page.screenshot({ path: path.join(output, 'starter-minimap.png') });
-  const box = await page.locator('#mini-canvas').boundingBox();
-  const scale = Math.min((box.width - 90) / 102, (box.height - 90) / 38);
-  await page.mouse.dblclick(box.x + box.width / 2 + (86 - 51) * scale, box.y + box.height / 2);
-  await page.locator('#map-canvas').waitFor({ state: 'visible' });
+  const minimap = await browser.newPage({ viewport: page.viewportSize(), locale: 'en-US' });
+  try {
+    const url = new URL(page.url()); url.searchParams.set('view', 'minimap');
+    await minimap.goto(url.href); await minimap.locator('#room-list button').first().waitFor({ state: 'attached' });
+    await minimap.locator('#mini-canvas').waitFor({ state: 'visible' }); await minimap.waitForTimeout(200);
+    if (output) await minimap.screenshot({ path: path.join(output, 'starter-minimap.png') });
+    const box = await minimap.locator('#mini-canvas').boundingBox();
+    const scale = Math.min((box.width - 90) / 102, (box.height - 90) / 38);
+    await minimap.mouse.dblclick(box.x + box.width / 2 + (86 - 51) * scale, box.y + box.height / 2);
+    await minimap.locator('#map-canvas').waitFor({ state: 'visible' });
+  } finally { await minimap.close(); }
+  await page.locator('#map-tab').click();
   await page.waitForFunction(async () => (await (await fetch('/api/state')).json()).selection.roomId === 'foundry');
   await page.locator('#room-list button').filter({ hasText: '04 Sky Bridge' }).click(); await sync();
   await page.keyboard.down('Control'); await page.locator('#room-list button').filter({ hasText: '03 Lift Shaft' }).click(); await page.keyboard.up('Control');

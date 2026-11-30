@@ -60,7 +60,8 @@ try {
   await page.setViewportSize({ width: 800, height: 750 }); await checkButtonAbovePreview();
   await page.setViewportSize({ width: 1440, height: 950 });
   await trigger.click(); await press('Cancel');
-  await page.locator('#minimap-tab').click(); assert.equal(await trigger.isVisible(), false);
+  await page.locator('#game-tab').click(); await page.locator('#game-screen-canvas').waitFor({ state: 'visible' });
+  assert.equal(await trigger.isVisible(), false); await page.keyboard.press('Escape');
   await page.locator('#minimap-drawing-tab').click();
   const canvas = await page.locator('#minimap-drawing-canvas').boundingBox(), overlay = await trigger.boundingBox();
   assert.ok(Math.abs(canvas.x + canvas.width - overlay.x - overlay.width - 10) < 2 && Math.abs(overlay.y - canvas.y - 10) < 2);
@@ -202,6 +203,30 @@ try {
   } finally { await mapProbe.evaluate(p => p.restore()); await mapProbe.dispose(); }
   assert.ok(tiled.document.rooms.every(room => room.foreground.some(cell => cell.material === 'biome-rock')));
   assert.ok(tiled.document.rooms.every(room => room.objects.some(object => object.definition === 'Portal')));
+  assert.equal(tiled.document.rooms[0].objects.filter(object => object.definition === 'Spawn').length, 1);
+  assert.ok(tiled.document.rooms.every(room => room.objects.filter(object => object.definition === 'Respawn').length === 1));
+  const brokenLinks = await page.evaluate(async rooms => {
+    const { PlaySession } = await import('/play-session.js');
+    const results = [];
+    for (const room of rooms) {
+      for (const portal of room.objects.filter(o => o.definition === 'Portal')) {
+        const targetId = portal.properties.find(p => p.key === 'targetPortalId')?.value;
+        const target = rooms.find(candidate => candidate.objects.some(o => o.id === targetId));
+        const session = new PlaySession(room, () => true, rooms);
+        const side = portal.width === 1;
+        const horizontal = side ? portal.x === 0 ? -1 : 1 : 0;
+        const vertical = side ? 0 : portal.y === 0 ? -1 : 1;
+        session.position = {
+          x: side ? horizontal < 0 ? .34 : room.width - .34 : portal.x + .5,
+          y: side ? portal.y : vertical < 0 ? 0 : room.height - 1.65
+        };
+        session.step(1 / 120, { horizontal, vertical, jump: false, run: false });
+        if (!target || session.room.id !== target.id) results.push(portal.id);
+      }
+    }
+    return results;
+  }, tiled.document.rooms);
+  assert.deepEqual(brokenLinks, [], 'All generated portals in this world are usable in the browser simulation.');
   assert.ok(tiled.document.rooms.flatMap(room => room.foreground).some(cell => cell.material === 'traversal-ladder'));
   assert.equal(await page.locator('#map-tab').getAttribute('aria-pressed'), 'true');
   await page.waitForFunction(() => document.querySelector('#status-camera').textContent.includes('Overview scale'));

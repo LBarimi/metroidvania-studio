@@ -152,6 +152,7 @@ export class MapCanvas {
   private get gameCameraVisible(): boolean { return this.gameCameraTool || this.alwaysShowGameCamera; }
   readonly gameCamera = new GameCamera();
   onPreviewChange: ((damage?: Rect) => void) | null = null;
+  drawPlayer: ((ctx: CanvasRenderingContext2D, toScreen: (point: Point) => Point, tileScale: number) => void) | null = null;
   private previewViews = new WeakMap<HTMLCanvasElement, { stamp: string; lod: Map<string, boolean> }>();
   private previewRevision = 0;
   private previewTileRevision = 0;
@@ -529,10 +530,17 @@ export class MapCanvas {
   }
   toScreen(world: Point): Point { const origin = this.origin(); return { x: origin.x + world.x * this.scale, y: origin.y - world.y * this.scale }; }
   toWorld(point: Point): Point { const origin = this.origin(); return { x: (point.x - origin.x) / this.scale, y: -(point.y - origin.y) / this.scale }; }
+  keepPlayerInView(point: Point): void {
+    if (this.interacting || this.width <= 1 || this.height <= 1) return;
+    const p = this.toScreen({ x: point.x, y: point.y + .9 });
+    const x = Math.max(this.width * .2, Math.min(this.width * .8, p.x));
+    const y = Math.max(this.height * .2, Math.min(this.height * .8, p.y));
+    if (p.x !== x || p.y !== y) this.center = { x: this.center.x + (p.x - x) / this.scale, y: this.center.y - (p.y - y) / this.scale };
+  }
   private origin(): Point { return this.renderOrigin || this.computeOrigin(); }
-  private computeOrigin(): Point {
+  private computeOrigin(pixelPerfect = this.gameCamera.pixelPerfect): Point {
     const x = this.width / 2 - this.center.x * this.scale, y = this.height / 2 + this.center.y * this.scale;
-    if (this.cameraPreview && !this.gameCamera.pixelPerfect) return { x, y };
+    if (this.cameraPreview && !pixelPerfect) return { x, y };
     return { x: Math.round(x * this.dpr) / this.dpr, y: Math.round(y * this.dpr) / this.dpr };
   }
   private point(e: MouseEvent): Point { const r = this.canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
@@ -1273,19 +1281,21 @@ export class MapCanvas {
   /** Render synchronously into another viewport using the same indexes, images and live stroke.
    * The scoped render state is restored even if a texture fails. No editing state or camera
    * position escapes this pass, and the caller schedules it outside the brush input event. */
-  renderGamePreview(canvas: HTMLCanvasElement, center: Point, worldDamage?: Rect): { tileScale: number; pixelScale: number } | null {
+  renderGamePreview(canvas: HTMLCanvasElement, center: Point, worldDamage?: Rect, playRoom?: Room): { tileScale: number; pixelScale: number } | null {
     const camera = this.cameraProfile, rect = canvas.getBoundingClientRect();
     if (!camera || rect.width <= 0 || rect.height <= 0) return null;
+    if (playRoom && this.state) this.syncIndexes(this.state);
     const ctx = canvas.getContext('2d', { alpha: false }); if (!ctx) return null;
     const saved = { canvas: this.canvas, ctx: this.ctx, width: this.width, height: this.height, dpr: this.dpr,
       center: this.center, pixelScale: this.pixelScale, cameraPreview: this.cameraPreview,
       renderOrigin: this.renderOrigin, tileLodModes: this.tileLodModes, selectedObjects: this.selectedObjects };
     try {
       this.canvas = canvas; this.ctx = ctx; this.width = rect.width; this.height = rect.height;
-      this.dpr = Math.max(1, window.devicePixelRatio || 1); this.center = center; this.cameraPreview = true;
+      this.dpr = playRoom ? 1 : Math.max(1, window.devicePixelRatio || 1); this.center = center; this.cameraPreview = true;
       const previous = this.previewViews.get(canvas);
       this.renderOrigin = null; this.selectedObjects = new Set(); this.tileLodModes = previous?.lod || new Map(); this.renderFrame++;
-      const width = Math.round(rect.width * this.dpr), height = Math.round(rect.height * this.dpr);
+      const width = playRoom ? camera.referenceWidth : Math.round(rect.width * this.dpr);
+      const height = playRoom ? camera.referenceHeight : Math.round(rect.height * this.dpr);
       if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
       this.width = width / this.dpr; this.height = height / this.dpr;
       const fit = Math.min(width / camera.referenceWidth, height / camera.referenceHeight);
@@ -1302,24 +1312,24 @@ export class MapCanvas {
           width: (Math.min(width, Math.ceil((r.x + r.width) * this.dpr) + 2) - x) / this.dpr,
           height: (Math.min(height, Math.ceil((r.y + r.height) * this.dpr) + 2) - y) / this.dpr };
       }
-      if (!damage || damage.width > 0 && damage.height > 0) this.drawScene(damage);
+      if (!damage || damage.width > 0 && damage.height > 0) this.drawScene(damage, undefined, playRoom);
       this.previewViews.set(canvas, { stamp, lod: this.tileLodModes });
       return { tileScale: this.scale, pixelScale: this.pixelScale };
     } finally { Object.assign(this, saved); }
   }
-  private drawScene(damage?: Rect, generationPosition?: number): void {
+  private drawScene(damage?: Rect, generationPosition?: number, playRoom?: Room): void {
     // LOD is a viewport decision, not a dirty-rectangle decision. Crossing its
     // density threshold invalidates the entire frame so exact sprites and LOD
     // colours can never be mixed into differently rendered patches.
     const camera = this.cameraProfile, view = this.visibleWorldBounds(camera), nextLodModes = new Map<string, boolean>();
     const selectedRoom = activeRoom(this.state);
-    let rooms = this.cameraPreview ? (selectedRoom ? [selectedRoom] : []) : this.state?.document.rooms || [];
+    let rooms = playRoom ? [playRoom] : this.cameraPreview ? (selectedRoom ? [selectedRoom] : []) : this.state?.document.rooms || [];
     const arriving = generationPosition === undefined ? undefined : rooms[Math.floor(generationPosition)];
     if (generationPosition !== undefined) rooms = rooms.slice(0, Math.ceil(generationPosition));
     if (this.state) for (const room of rooms) {
-      if (!room.visible || this.cameraPreview && room.id !== this.state.selection.roomId || !overlaps(room, view)) continue;
+      if (!playRoom && !room.visible || !overlaps(room, view)) continue;
       for (const layer of [0, 1]) {
-        if (this.state.selection.hiddenLayers.includes(layer)) continue;
+        if (!playRoom && this.state.selection.hiddenLayers.includes(layer)) continue;
         const key = room.id + ':' + layer, index = this.occupancy.get(key); if (!index) continue;
         const lod = this.useTileLod(room, layer, index,
           Math.max(0, Math.floor(view.x - room.x)), Math.max(0, Math.floor(view.y - room.y)),
@@ -1344,7 +1354,7 @@ export class MapCanvas {
     }
     ctx.fillStyle = this.cameraPreview ? '#0b0b0b' : '#191919'; ctx.fillRect(0, 0, this.width, this.height);
     if (!this.state) { if (damage) ctx.restore(); return; }
-    this.renderOrigin = this.computeOrigin();
+    this.renderOrigin = this.computeOrigin(!!playRoom || this.gameCamera.pixelPerfect);
     const cameraRect = this.cameraPreview ? this.cameraScreenRect() : null;
     if (cameraRect) { ctx.save(); ctx.beginPath(); ctx.rect(cameraRect.x, cameraRect.y, cameraRect.width, cameraRect.height); ctx.clip(); ctx.fillStyle = '#191919'; ctx.fillRect(cameraRect.x, cameraRect.y, cameraRect.width, cameraRect.height); }
     const s = this.state.selection;
@@ -1356,18 +1366,19 @@ export class MapCanvas {
     const objectView = damage ? { x: tileView.x - padding, y: tileView.y - padding,
       width: tileView.width + padding * 2, height: tileView.height + padding * 2 } : view;
     for (const room of rooms) {
-      if (!room.visible || this.cameraPreview && room.id !== s.roomId || !overlaps(room, view)) continue;
+      if (!playRoom && !room.visible || !overlaps(room, view)) continue;
       const rect = this.screenRect(room);
-      ctx.save(); ctx.globalAlpha = roomOpacity(room.id, s.roomId);
+      ctx.save(); ctx.globalAlpha = playRoom ? 1 : roomOpacity(room.id, s.roomId);
       if (generationPosition !== undefined && room === arriving) ctx.globalAlpha *= generationPosition % 1;
       ctx.fillStyle = '#242424'; ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
       for (const layer of [1, 5, 0, 3, 2, 4]) {
-        if (s.hiddenLayers.includes(layer)) continue;
+        if (!playRoom && s.hiddenLayers.includes(layer)) continue;
         if (tileLayer(layer)) this.drawTiles(room, layer, tileView);
         else for (const entry of this.visibleObjectEntries(room, layer, objectView)) {
           if (hiddenObjects?.has(entry.object.id)) continue;
           if (!overlaps({ x: room.x + entry.left, y: room.y + entry.bottom, width: entry.right - entry.left, height: entry.top - entry.bottom }, view)) continue;
-          if (this.groupVisible(entry.object.groupId)) this.drawObject(room, entry.object);
+          if (this.groupVisible(entry.object.groupId) && (!playRoom || this.definitions.get(definitionKey(entry.object.definition))?.sprite))
+            this.drawObject(room, entry.object);
         }
       }
       if (!this.cameraPreview) {
@@ -1377,6 +1388,7 @@ export class MapCanvas {
       }
       ctx.restore();
     }
+    if (generationPosition === undefined && (playRoom || !this.cameraPreview)) this.drawPlayer?.(ctx, point => this.toScreen(point), this.scale);
     if (!this.cameraPreview && generationPosition === undefined) this.drawEditorOverlays(view, selectedRoom, this.state, hiddenObjects);
     if (cameraRect) ctx.restore();
     if (damage) ctx.restore();

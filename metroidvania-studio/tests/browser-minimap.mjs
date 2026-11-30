@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 
+export function minimapWalls(canvas) {
+  return canvas.evaluate(c => {
+    const walls = document.createElement('canvas');
+    walls.width = c.width; walls.height = c.height;
+    const image = c.getContext('2d').getImageData(0, 0, c.width, c.height), data = image.data;
+    // Selection changes the interior colors and marker when a preview becomes a real room.
+    for (let i = 0; i < data.length; i += 4)
+      data[i] = data[i + 1] = data[i + 2] = data[i] === 255 && data[i + 1] === 255 && data[i + 2] === 255 ? 255 : 0;
+    walls.getContext('2d').putImageData(image, 0, 0);
+    return walls.toDataURL();
+  });
+}
+
 export async function verifyMiniMap(page) {
   const documentBefore = await page.evaluate(async () => JSON.stringify((await (await fetch('/api/state')).json()).document));
-  await page.locator('#minimap-tab').click();
-  const outline = page.locator('#minimap-outline-width'), entrance = page.locator('#minimap-entrance-length');
-  assert.equal(await outline.inputValue(), '9'); assert.equal(await entrance.inputValue(), '15');
-  assert.ok(await entrance.getAttribute('aria-label'));
-  await outline.selectOption('6'); await entrance.selectOption('25');
-  await page.locator('#map-tab').click(); await page.locator('#minimap-tab').click();
-  assert.equal(await outline.inputValue(), '6'); assert.equal(await entrance.inputValue(), '25');
-  await outline.selectOption('9'); await entrance.selectOption('15');
-  await page.locator('#tabs button').nth(0).click();
-
   const result = await page.evaluate(async () => {
     const { MiniMap } = await import('/minimap.js');
     const source = await (await fetch('/api/state')).json();

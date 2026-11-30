@@ -298,7 +298,39 @@ public static partial class MapTilemapGenerator
                 if (protectedGroups.Contains(cell.groupId) || (boundary && (!openings.Contains(p) || cell.material is Ladder or Floor)))
                     cells[p] = cell;
             }
+            PreservePlayLandings(cells, previous, protectedGroups);
             room.foreground = cells.Values.ToList();
+        }
+
+        private void PreservePlayLandings(Dictionary<(int X, int Y), MapCell> cells, List<MapCell> previous, HashSet<string> protectedGroups)
+        {
+            var markers = room.objects.Where(o => o.definition.Equals("Spawn", StringComparison.OrdinalIgnoreCase)
+                || o.definition.Equals("Respawn", StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (markers.Length == 0) return;
+            var original = previous.ToDictionary(cell => (cell.x, cell.y));
+            bool Solid(MapCell cell) => cell?.material is string material && material is not (Ladder or Floor);
+            bool HasLanding(MapCell cell) => cell != null && cell.material != Ladder;
+            bool Editable(MapCell cell) => cell == null || !protectedGroups.Contains(cell.groupId);
+            foreach (var marker in markers)
+            {
+                int x = (int)marker.x, y = (int)marker.y;
+                if (marker.x != x || marker.y != y || marker.width != 1 || x <= 0 || x >= room.width - 1 ||
+                    y <= 0 || y >= room.height - 2) continue;
+                var baseCell = (x, y - 1);
+                var feet = (x, y);
+                var head = (x, y + 1);
+                // Keep previously clear, supported points usable when rearranging the surrounding terrain.
+                if (!HasLanding(original.GetValueOrDefault(baseCell)) ||
+                    Solid(original.GetValueOrDefault(feet)) || Solid(original.GetValueOrDefault(head))) continue;
+                var landing = cells.GetValueOrDefault(baseCell);
+                if (!HasLanding(landing) && Editable(landing))
+                    cells[baseCell] = new MapCell { x = x, y = y - 1, material = Floor };
+                foreach (var p in new[] { feet, head })
+                {
+                    var obstacle = cells.GetValueOrDefault(p);
+                    if (Solid(obstacle) && Editable(obstacle)) cells.Remove(p);
+                }
+            }
         }
     }
 }

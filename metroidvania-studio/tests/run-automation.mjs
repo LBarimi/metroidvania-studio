@@ -29,6 +29,7 @@ async function run(script, scriptArgs = []) {
   } finally { clearTimeout(timer); }
 }
 try {
+  await run('metroidvania-studio/tests/play-session.test.mjs');
   await run('metroidvania-studio/build-web.mjs', [dist]);
   const probe = createServer();
   await new Promise((resolve, reject) => { probe.once('error', reject); probe.listen(0, '127.0.0.1', resolve); });
@@ -68,6 +69,7 @@ try {
   await run('metroidvania-studio/tests/browser-camera-settings.mjs');
   await run('metroidvania-studio/tests/browser-documentation.mjs');
   await run('metroidvania-studio/tests/browser-minimap-drawing.mjs');
+  await run('metroidvania-studio/tests/browser-play-screen.mjs');
   await run('metroidvania-studio/tests/browser-project-bundle.mjs');
   await run('metroidvania-studio/tests/browser-sample-world.mjs');
   await run('metroidvania-studio/tests/browser-palettes.mjs');
