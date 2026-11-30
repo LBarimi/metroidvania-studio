@@ -8,7 +8,7 @@ const marker = (id, definition, x, y, options = {}) => ({
   id, definition, x, y, width: 1, height: 1, properties: [], groupId: '', ...options
 });
 const portal = (id, target, x, y, width, height) => marker(id, 'Portal', x, y, {
-  width, height, properties: [{ key: 'targetPortalId', value: target }]
+  width, height, properties: target ? [{ key: 'targetPortalId', value: target }] : []
 });
 const room = (extra = []) => ({ id: 'playtest', x: 12, y: -6, width: 16, height: 12, objects: [],
   foreground: [...Array.from({ length: 16 }, (_, x) => cell(x, 0)), ...extra] });
@@ -104,13 +104,34 @@ test('paired side portals work both ways and the last checkpoint survives anothe
   assert.deepEqual(session.position, { x: 13.5, y: 1 });
 });
 
-test('a shaft can be climbed across a top and bottom portal in both directions', () => {
+test('unpaired portal rectangles in an old map match in world space', () => {
+  const a = room(Array.from({ length: 16 }, (_, x) => cell(x, 1)));
+  const b = { ...room(), id: 'neighbor', x: a.x + a.width, y: a.y + 1 };
+  a.objects = [marker('start', 'Spawn', 13, 2), portal('east', null, 15, 2, 1, 3)];
+  const west = portal('west', null, 0, 1, 1, 3);
+  b.objects = [west];
+  const session = new PlaySession(a, () => true, [a, b]);
+  advance(session, 150, { horizontal: 1 });
+  assert.equal(session.room.id, b.id);
+  assert.ok(Math.abs(session.worldPosition.y - (a.y + 2)) < .00001);
+  advance(session, 250, { horizontal: -1 });
+  assert.equal(session.room.id, a.id);
+
+  for (const objects of [[{ ...west, y: 2 }], [west, { ...west, id: 'duplicate' }],
+    [portal('west', 'missing', 0, 1, 1, 3)]]) {
+    const unmatched = new PlaySession(a, () => true, [a, { ...b, objects }]);
+    advance(unmatched, 150, { horizontal: 1 });
+    assert.equal(unmatched.room.id, a.id);
+  }
+});
+
+test('an old shaft can be climbed across a top and bottom portal in both directions', () => {
   const shaft = Array.from({ length: 11 }, (_, i) => cell(6, i + 1, 'traversal-ladder'));
   const a = room(shaft), b = { ...room(shaft), id: 'above', y: a.y + a.height };
   b.foreground = b.foreground.filter(c => c.y !== 0 || c.x !== 6);
   b.foreground.push(cell(6, 0, 'traversal-ladder'));
-  a.objects = [marker('start', 'Spawn', 6, 1), portal('ceiling', 'floor', 6, 11, 2, 1)];
-  b.objects = [portal('floor', 'ceiling', 6, 0, 2, 1)];
+  a.objects = [marker('start', 'Spawn', 6, 1), portal('ceiling', null, 6, 11, 2, 1)];
+  b.objects = [portal('floor', null, 6, 0, 2, 1)];
   const session = new PlaySession(a, () => true, [a, b]);
   advance(session, 415, { vertical: 1 });
   assert.equal(session.room.id, b.id);

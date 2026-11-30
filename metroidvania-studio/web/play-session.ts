@@ -9,12 +9,22 @@ const key = (x: number, y: number) => `${x}:${y}`;
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 const portalTarget = (portal: MapObject) => portal.properties.find(p => p.key === 'targetPortalId')?.value;
 type PortalSide = 'left' | 'right' | 'bottom' | 'top';
+type Entrance = { room: Room; portal: MapObject; side: PortalSide };
+const oppositeSide: Record<PortalSide, PortalSide> = { left: 'right', right: 'left', bottom: 'top', top: 'bottom' };
 
 function portalSide(room: Room, portal: MapObject): PortalSide | undefined {
   if (portal.x <= 0) return 'left';
   if (portal.x + portal.width >= room.width) return 'right';
   if (portal.y <= 0) return 'bottom';
   if (portal.y + portal.height >= room.height) return 'top';
+}
+
+function entranceKey({ room, portal, side }: Entrance, direction = side): string {
+  const vertical = side === 'left' || side === 'right';
+  const edge = vertical ? room.x + (side === 'right' ? room.width : 0) : room.y + (side === 'top' ? room.height : 0);
+  const start = vertical ? room.y + portal.y : room.x + portal.x;
+  const length = vertical ? portal.height : portal.width;
+  return `${direction}:${edge}:${start}:${length}`;
 }
 
 /** Local play state uses tile coordinates with Y up and a feet-centered origin. */
@@ -28,7 +38,7 @@ export class PlaySession {
   private grid = new Map<string, Cell>();
   private readonly startRoomId: string;
   private rooms = new Map<string, Room>();
-  private links = new Map<string, { room: Room; portal: MapObject }>();
+  private links = new Map<string, Entrance>();
   private checkpoint: { roomId: string; objectId: string } | undefined;
   private arrivalPortal = '';
   private velocity = 0;
@@ -65,11 +75,34 @@ export class PlaySession {
   private indexWorld(rooms: readonly Room[]): void {
     this.rooms = new Map(rooms.map(room => [room.id, room]));
     this.links.clear();
+    const entrances = new Map<string, Entrance>();
+    const unlinked = new Map<string, Entrance | null>();
     for (const room of rooms) {
       if (room.visible === false) continue;
-      for (const portal of room.objects)
-        if (portal.definition.toLowerCase() === 'portal' && this.visible(portal.groupId) && portalTarget(portal))
-          this.links.set(portal.id, { room, portal });
+      for (const portal of room.objects) {
+        if (portal.definition.toLowerCase() !== 'portal' || !this.visible(portal.groupId)) continue;
+        const side = portalSide(room, portal);
+        if (!side) continue;
+        const entrance = { room, portal, side };
+        entrances.set(portal.id, entrance);
+        if (portalTarget(portal)) continue;
+        const seam = entranceKey(entrance);
+        unlinked.set(seam, unlinked.has(seam) ? null : entrance);
+      }
+    }
+    for (const entrance of entrances.values()) {
+      const { portal, room, side } = entrance;
+      const targetId = portalTarget(portal);
+      let target: Entrance | null | undefined;
+      if (targetId) {
+        target = entrances.get(targetId);
+        if (!target || portalTarget(target.portal) !== portal.id) continue;
+      } else {
+        // Older maps store the two portal rectangles without IDs linking them.
+        if (unlinked.get(entranceKey(entrance)) !== entrance) continue;
+        target = unlinked.get(entranceKey(entrance, oppositeSide[side]));
+      }
+      if (target && target.room.id !== room.id) this.links.set(portal.id, target);
     }
   }
 
@@ -185,14 +218,12 @@ export class PlaySession {
     const exit = edge && this.portals.find(portal => portalSide(this.room, portal) === edge && this.overlaps(portal, this.position));
     if (!exit) { this.arrivalPortal = ''; return; }
     if (exit.id === this.arrivalPortal) return;
-    const target = this.links.get(portalTarget(exit) ?? '');
-    if (!target || target.room.id === this.room.id || portalTarget(target.portal) !== exit.id) return;
-    const side = portalSide(target.room, target.portal);
-    if (!side) return;
+    const target = this.links.get(exit.id);
+    if (!target) return;
 
     const previous = this.room;
     this.loadRoom(target.room);
-    const portal = target.portal;
+    const { portal, side } = target;
     const point = side === 'left' || side === 'right'
       ? { x: side === 'left' ? .5 : this.room.width - .5, y: portal.y }
       : { x: portal.x + .5, y: side === 'bottom' ? 0 : Math.max(0, this.room.height - height) };

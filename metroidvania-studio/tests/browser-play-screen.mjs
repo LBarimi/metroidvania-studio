@@ -116,9 +116,9 @@ try {
   }
   assert.deepEqual((await state()).document, original);
 
-  const object = (id, definition, x, properties = []) => ({
+  const object = (id, definition, x) => ({
     id, definition, x, y: 1, width: 1, height: definition === 'Portal' ? 3 : 1,
-    groupId: '', layer: 2, rotation: 0, scaleX: 1, scaleY: 1, nodes: [], properties
+    groupId: '', layer: 2, rotation: 0, scaleX: 1, scaleY: 1, nodes: [], properties: []
   });
   const first = 'playtest-first', second = 'playtest-second';
   const linkedRoom = (id, x, objects) => ({
@@ -127,8 +127,8 @@ try {
     objects
   });
   const twoRooms = { ...original, rooms: [
-    linkedRoom(first, 0, [object('1', 'Spawn', 9), object('2', 'Portal', 11, [{ key: 'targetPortalId', value: '3' }])]),
-    linkedRoom(second, 12, [object('3', 'Portal', 0, [{ key: 'targetPortalId', value: '2' }]), object('4', 'Respawn', 1)])
+    linkedRoom(first, 0, [object('1', 'Spawn', 9), object('2', 'Portal', 11)]),
+    linkedRoom(second, 12, [object('3', 'Portal', 0), object('4', 'Respawn', 1)])
   ] };
   async function load(document) {
     const { instanceId, revision } = await state();
