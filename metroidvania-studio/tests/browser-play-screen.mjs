@@ -169,10 +169,14 @@ try {
     const pausedFrame = await game.evaluate(c => c.toDataURL());
     await page.keyboard.down('ArrowRight'); await page.waitForTimeout(240); await page.keyboard.up('ArrowRight');
     assert.equal(await game.evaluate(c => c.toDataURL()), pausedFrame);
+    await overview.evaluate(dialog => dialog.addEventListener('close', () => {
+      document.getElementById('game-screen-canvas').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    }, { capture: true, once: true }));
     await page.keyboard.press('Escape'); await overview.waitFor({ state: 'hidden' });
+    await game.evaluate(canvas => canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', repeat: true, bubbles: true })));
     assert.equal(await stop.isVisible(), true);
     await page.waitForFunction(() => document.activeElement === document.getElementById('game-screen-canvas'));
-    await page.keyboard.down('ArrowRight'); await shownRoom(second);
+    await shownRoom(second);
     await page.waitForTimeout(560); await page.keyboard.up('ArrowRight');
     await page.keyboard.down('ArrowLeft'); await shownRoom(first); await page.keyboard.up('ArrowLeft');
     await page.keyboard.press('Enter'); await shownRoom(second);

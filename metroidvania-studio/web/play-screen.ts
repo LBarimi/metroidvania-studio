@@ -121,9 +121,10 @@ export class PlayScreen {
   setMapOpen(open: boolean): void {
     if (this.mapOpen === open) return;
     this.mapOpen = open;
-    this.releaseKeys();
-    if (open) this.cancelFrame();
-    else this.schedule();
+    if (open) {
+      this.releaseKeys();
+      this.cancelFrame();
+    } else this.schedule();
   }
 
   stop(): void {

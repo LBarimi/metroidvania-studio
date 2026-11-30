@@ -1283,7 +1283,7 @@ document.addEventListener('keydown', event => {
   }
   if (!mod && !event.altKey && (viewMode === 'game' && (event.target === play.canvas || key === 'escape')
     || play.active && viewMode === 'map' && event.target === el('map-canvas'))) {
-    if (key === 'escape') { event.preventDefault(); void stopPlay(); return; }
+    if (key === 'escape') { event.preventDefault(); if (!event.repeat) void stopPlay(); return; }
     if (play.press(event)) { event.preventDefault(); return; }
   }
   if (viewMode === 'drawing') {
