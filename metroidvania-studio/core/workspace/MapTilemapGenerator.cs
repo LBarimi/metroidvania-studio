@@ -9,6 +9,7 @@ public static partial class MapTilemapGenerator
 {
     public const string Ladder = "traversal-ladder", Floor = "traversal-floor";
     public const string DifficultyProperty = "mapMaker.tileDifficulty";
+    public const string SlopesProperty = "mapMaker.tileSlopes";
     public const string PortalTargetProperty = "targetPortalId";
 
     internal readonly record struct Door(int X, int Y, bool Side)
@@ -19,7 +20,7 @@ public static partial class MapTilemapGenerator
     }
 
     public static void Fill(MapDocument map, IReadOnlyDictionary<string, TerrainTileSet> materials,
-        string theme, string difficulty, int seed)
+        string theme, string difficulty, int seed, bool useSlopes = true)
     {
         if (difficulty is not ("easy" or "normal" or "hard" or "progressive"))
             throw new ArgumentException("@generationInvalidDifficulty");
@@ -93,7 +94,7 @@ public static partial class MapTilemapGenerator
             var layout = new RoomTerrainLayout(room.width, room.height, doors[room.id], terrain.ThemeId, tier, roomRandom);
             var spawn = room == map.rooms[0] ? AddMarker(room, "Spawn") : null;
             var checkpoint = AddMarker(room, "Respawn");
-            layout.Paint(room, terrain.AssetId, map.rooms.Count, spawn, checkpoint);
+            layout.Paint(room, terrain.AssetId, map.rooms.Count, useSlopes, spawn, checkpoint);
         }
     }
 

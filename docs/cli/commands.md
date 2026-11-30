@@ -8,7 +8,7 @@ Offline filesystem commands require `--workspace DIRECTORY`. The directory must 
 | `version` | None | None | Tool, API, and map format versions |
 | `capabilities` | None | None | Complete operation schemas and limits |
 | `init` (`create`) | `--map` | `--name`, `--dry-run` | New empty map |
-| `generate` | `--map` | `--rooms`, `--seed`, `--tiles`, `--theme`, `--difficulty`, `--chips` or `--exclude-chips`, `--colors`, `--name`, `--dry-run`, `--force`, `--expected-revision` | Seeded minimap with optional editable terrain |
+| `generate` | `--map` | `--rooms`, `--seed`, `--tiles`, `--theme`, `--difficulty`, `--no-slopes`, `--chips` or `--exclude-chips`, `--colors`, `--name`, `--dry-run`, `--force`, `--expected-revision` | Seeded minimap with optional editable terrain |
 | `editor` | `--workspace` | `--commands FILE` or `--commands -` | Full workspace editor session, JSON lines by default |
 | `editor-help` | None | None | Bundled Markdown guide for local agents |
 | `inspect` | `--map` | None | Revision, camera, rooms, objects, region properties, shared room boundaries |

@@ -238,4 +238,5 @@ export const MINIMAP_CHIP_GROUPS = [{"label":"chipHorizontal","chips":[{"width":
 export const MINIMAP_CHIP_UNIT = 8;
 export const MAX_MINIMAP_ROOMS = 1024;
 export const MINIMAP_SEED_PROPERTY = "mapMaker.minimapGenerationSeed";
+export const TILE_SLOPES_PROPERTY = "mapMaker.tileSlopes";
 export const DEFAULT_MINIMAP_COLOR = "#c72b36";

@@ -10,11 +10,17 @@ namespace MetroidvaniaStudio
         public const string SeedProperty = "mapMaker.minimapGenerationSeed";
 
         public static void Populate(MapDocument freshDocument, int count, string[] chips, string[] colors, bool automaticThemes,
-            int seed, IReadOnlyDictionary<string, TerrainTileSet> materials, bool generateTiles, string tileTheme, string difficulty)
+            int seed, IReadOnlyDictionary<string, TerrainTileSet> materials, bool generateTiles, string tileTheme, string difficulty,
+            bool useSlopes = true)
         {
             freshDocument.rooms = Generate(count, chips, colors, automaticThemes, seed);
             freshDocument.properties.Add(new MapProperty { key = SeedProperty, value = seed.ToString(System.Globalization.CultureInfo.InvariantCulture) });
-            if (generateTiles) MapTilemapGenerator.Fill(freshDocument, materials, tileTheme, difficulty, seed);
+            if (generateTiles)
+            {
+                if (!useSlopes)
+                    freshDocument.properties.Add(new MapProperty { key = MapTilemapGenerator.SlopesProperty, value = "false" });
+                MapTilemapGenerator.Fill(freshDocument, materials, tileTheme, difficulty, seed, useSlopes);
+            }
         }
 
         // SplitMix64 gives saved seeds the same sequence on every .NET runtime.

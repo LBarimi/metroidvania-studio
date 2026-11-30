@@ -25,7 +25,7 @@ Enter a **Room count** from 1 to 1,024 and click **Generate**. Both editors fram
 
 By default, the generator uses the full chip palette and assigns region colors automatically. To make a world of narrow shafts, choose **Use only selected chips** and pick vertical sizes. To keep everything except a few shapes, choose **Exclude selected chips**. Under **Region color**, choose **Choose from presets** to set the colors yourself. Each chosen color forms a connected region.
 
-**Random seed** is checked by default. Clear it to enter a numeric **Seed**. The same seed, room count, chips and color settings reproduce the same layout and regions. The map stores its seed, so clearing **Random seed** the next time you open the dialog recalls it.
+**Random seed** is checked by default. Click **↻** beside **Seed** to roll a new value, or clear **Random seed** to enter a numeric seed. The same seed, room count, chips and color settings reproduce the same layout and regions. The map stores its seed, so clearing **Random seed** the next time you open the dialog recalls it.
 
 Routes alternate between long corridors, stair-step climbs or descents, switchbacks and branching clusters. Region centers are spaced along the original routes. Where a chip can bridge two rooms that are at least five passages apart, the generator can reconnect them with a two-passage shortcut, including across region colors. Double-click a room in the minimap to edit it in **Map editor**.
 
@@ -43,6 +43,8 @@ Use the same generator from a shell with `generate --rooms 48 --seed 42 --tiles`
 **Generate tilemap** is checked by default in the editor. Clear it to generate empty rooms. Wide rooms can have stepped terraces, twin ridges, raised galleries with a route underneath, or a bridge over a ravine. Tall shafts vary their landing depth, spacing and climb length. A dead end can open into a sheltered alcove. Each passage, including shortcuts, gets two linked [Portal objects](objects-and-triggers.md#portals-and-invisible-walls). The first room gets a **Spawn** marker and every room gets a **Respawn point**. These objects are placed on the **Entities** layer and work in the [game screen](game-preview.md#play-a-room). Side openings are three tiles high and shaft openings are two tiles wide.
 
 **Match region color** picks the closest bundled biome, or you can select one terrain palette for the whole map. Ice has thin shelves, volcanic ground has raised outcrops, and ruins use stepped banks. **Easy** provides continuous bridges and ladder climbs. **Normal** and **Hard** leave wider bridge gaps and replace some climbs with short jumps. **Progressive** sets the difficulty by passage distance from the starting room, counting shortcuts. The same seed, palette and settings reproduce the tiles.
+
+**Generate slopes** is checked by default when tilemap generation is enabled. The generator smooths suitable one-tile changes in floor height using the same palette as the surrounding terrain. Clear the checkbox for square tiles. The map remembers this choice for later generation and selected-room tile regeneration.
 
 In **Map editor**, open **Foreground tiles → Traversal** to paint the same 16×16 ladder and drop-through floor chips by hand. Ladders repeat vertically. Floor chips join horizontally and support a landing from above. The game controller handles climbing and the down-jump input. [Tile movement in engine imports](../metroidvania-studio/contracts/FORMAT.md#traversal-tiles)
 

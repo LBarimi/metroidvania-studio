@@ -56,6 +56,15 @@ test('offline generator uses the editor seed, protects existing maps and support
   assert.equal(first.code, 0, first.out);
   const data = JSON.parse(await readFile(join(workspace, map)));
   assert.ok(data.rooms.every(room => room.width === 16 && room.height === 32));
+  assert.ok(data.rooms.some(room => room.foreground.some(cell => cell.shape > 0)));
+  const squareMap = 'Maps/Square.map.json';
+  const squareArgs = args.map(arg => arg === map ? squareMap : arg);
+  const square = await cli(workspace, [...squareArgs, '--no-slopes']);
+  assert.equal(square.code, 0, square.out);
+  const squareData = JSON.parse(await readFile(join(workspace, squareMap)));
+  assert.ok(squareData.properties.some(prop => prop.key === 'mapMaker.tileSlopes' && prop.value === 'false'));
+  assert.ok(squareData.rooms.every(room => room.foreground.every(cell => !cell.shape)));
+  assert.deepEqual(squareData.rooms.map(room => room.objects), data.rooms.map(room => room.objects));
   assert.equal((await cli(workspace, args)).code, 3);
   assert.equal((await cli(workspace, [...args, '--force', '--expected-revision', 'stale'])).code, 3);
   assert.equal((await cli(workspace, [...args, '--force', '--expected-revision', first.json.revision])).json.revision, first.json.revision);

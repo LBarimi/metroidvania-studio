@@ -184,8 +184,15 @@ export class PlaySession {
     const beforeX = this.position.x;
     this.moveX(horizontal * (run ? 8 : 5) * dt);
     this.velocity = Math.max(-29, this.velocity - gravity * dt);
+    let dy = this.velocity * dt;
+    if (this.grounded && this.position.x !== beforeX) {
+      // Keep contact when a 45-degree floor falls faster than gravity moves the player this step.
+      const followFloor = Math.abs(this.position.x - beforeX) + .025;
+      if (followFloor > -dy && this.solidAt({ x: this.position.x, y: this.position.y - followFloor }))
+        dy = -followFloor;
+    }
     this.grounded = false;
-    this.moveY(this.velocity * dt);
+    this.moveY(dy);
     this.setMotion(!this.grounded ? this.velocity > 0 ? 'jump-up' : 'jump-down'
       : Math.abs(this.position.x - beforeX) > epsilon ? run ? 'run' : 'walk' : 'idle', dt);
     this.checkPassages(horizontal, vertical);

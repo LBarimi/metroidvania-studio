@@ -46,6 +46,18 @@ try {
   const submit = async () => {
     await press('Generate'); await dialog.waitFor({ state: 'hidden' }); return state();
   };
+  async function rerollSeed(panel, input) {
+    const reroll = panel.getByRole('button', { name: 'Reroll seed', exact: true });
+    const [seedBox, rerollBox] = await Promise.all([input.boundingBox(), reroll.boundingBox()]);
+    assert.ok(seedBox && rerollBox && Math.abs(rerollBox.x - seedBox.x - seedBox.width) <= 6);
+    assert.equal(await input.evaluate(element => getComputedStyle(element).textAlign), 'left');
+    const before = await input.inputValue();
+    await reroll.click();
+    const after = await input.inputValue();
+    assert.notEqual(before, after);
+    assert.ok(/^[-]?\d+$/.test(after) && +after >= -2147483648 && +after <= 2147483647);
+    return after;
+  }
   const preview = page.locator('#game-preview');
   async function checkButtonAbovePreview() {
     const [button, panel] = await Promise.all([trigger.boundingBox(), preview.boundingBox()]);
@@ -82,21 +94,27 @@ try {
   await dialog.getByLabel('Room count').fill('19');
   const randomSeed = dialog.getByRole('checkbox', { name: 'Random seed', exact: true });
   const generateTiles = dialog.getByRole('checkbox', { name: 'Generate tilemap', exact: true });
+  const generateSlopes = dialog.getByRole('checkbox', { name: 'Generate slopes', exact: true });
   const [randomBox, tilesBox, formBox] = await Promise.all([randomSeed, generateTiles, dialog.locator('.generation-settings')].map(control => control.boundingBox()));
   assert.ok(Math.abs(randomBox.x - formBox.x) < 1, 'The options start at the left edge of the form.');
   assert.ok(Math.abs(randomBox.y - tilesBox.y) < 1 && tilesBox.x > randomBox.x + randomBox.width,
     'Random seed and Generate tilemap sit side by side.');
   const seed = dialog.getByLabel('Seed', { exact: true });
   assert.ok(await randomSeed.isChecked() && await seed.isDisabled());
-  const automaticSeed = await seed.inputValue();
+  const automaticSeed = await rerollSeed(dialog, seed);
+  assert.ok(await randomSeed.isChecked() && await seed.isDisabled());
   assert.ok(await generateTiles.isChecked());
+  assert.ok(await generateSlopes.isChecked());
   assert.ok(await dialog.getByLabel('Terrain theme').isVisible());
   await generateTiles.uncheck();
+  assert.equal(await generateSlopes.isVisible(), false);
   assert.equal(await dialog.getByLabel('Terrain theme').isVisible(), false);
   assert.deepEqual(JSON.parse(await page.evaluate(() => window.__readMapFile('saved.map.json'))), original);
   const auto = await submit();
   assert.equal(auto.document.rooms.length, 19); assert.equal(auto.file, null); assert.equal(auto.dirty, true);
   assert.ok(auto.document.properties.some(p => p.key === 'mapMaker.minimapGenerationSeed' && p.value === automaticSeed));
+  assert.deepEqual(auto.selection.roomIds, [auto.document.rooms[0].id]);
+  await page.getByRole('button', { name: 'Play selected room' }).waitFor();
   assert.ok(auto.document.rooms.every(r => !r.foreground.length && !r.background.length && !r.objects.length));
   assert.ok(new Set(auto.document.rooms.map(r => r.properties.find(p => p.key === 'mapMaker.minimapRegionColor').value)).size > 1);
 
@@ -106,6 +124,8 @@ try {
   await generateTiles.uncheck();
   await randomSeed.uncheck();
   assert.equal(await seed.inputValue(), automaticSeed);
+  await rerollSeed(dialog, seed);
+  assert.equal(await randomSeed.isChecked(), false);
   await seed.fill('2147483648'); await press('Generate');
   assert.match(await dialog.locator('.modal-error').innerText(), /2147483647/);
   await seed.fill(automaticSeed); await count.fill('19');
@@ -202,6 +222,7 @@ try {
     assert.deepEqual(await frame(1200), full);
   } finally { await mapProbe.evaluate(p => p.restore()); await mapProbe.dispose(); }
   assert.ok(tiled.document.rooms.every(room => room.foreground.some(cell => cell.material === 'biome-rock')));
+  assert.ok(tiled.document.rooms.some(room => room.foreground.some(cell => cell.shape > 0)));
   assert.ok(tiled.document.rooms.every(room => room.objects.some(object => object.definition === 'Portal')));
   assert.equal(tiled.document.rooms[0].objects.filter(object => object.definition === 'Spawn').length, 1);
   assert.ok(tiled.document.rooms.every(room => room.objects.filter(object => object.definition === 'Respawn').length === 1));
@@ -231,11 +252,68 @@ try {
   assert.equal(await page.locator('#map-tab').getAttribute('aria-pressed'), 'true');
   await page.waitForFunction(() => document.querySelector('#status-camera').textContent.includes('Overview scale'));
   await page.locator('#map-canvas').waitFor();
+  assert.deepEqual(tiled.selection.roomIds, [tiled.document.rooms[0].id]);
+  await page.getByRole('button', { name: 'Play selected room' }).click();
+  await page.waitForFunction(id => document.querySelector('#game-screen-canvas').dataset.roomId === id, tiled.document.rooms[0].id);
+  await page.getByRole('button', { name: 'Stop playtest' }).click();
+  await page.locator('#map-canvas').waitFor();
   for (const [name, id] of [['Ladder', 'traversal-ladder'], ['Drop-through floor', 'traversal-floor']]) {
     await page.locator('#palette-search').fill(name);
     await page.locator('#palette .palette-item').filter({ hasText: name }).click();
     await page.waitForFunction(material => fetch('/api/state').then(r => r.json()).then(s => s.selection.material === material), id);
   }
+  await skipSave();
+  await count.fill('8');
+  await randomSeed.uncheck();
+  await seed.fill('42');
+  await chips.selectOption('generationInclude');
+  await dialog.locator('input[value="16x32"]').check();
+  await dialog.getByLabel('Terrain theme').selectOption('biome-rock');
+  await dialog.getByLabel('Difficulty', { exact: true }).selectOption('hard');
+  await generateSlopes.uncheck();
+  const flat = await submit();
+  assert.ok(flat.document.rooms.every(room => room.foreground.length && room.foreground.every(cell => !cell.shape)));
+  assert.deepEqual(flat.document.rooms.map(room => room.objects), tiled.document.rooms.map(room => room.objects));
+  await skipSave();
+  assert.equal(await generateSlopes.isChecked(), false, 'A reopened generation dialog remembers the saved slope setting.');
+  await press('Cancel');
+
+  const roomRows = page.locator('#room-list .room-row');
+  await roomRows.first().click();
+  for (let i = 1; i < flat.document.rooms.length; i++) await roomRows.nth(i).click({ modifiers: ['ControlOrMeta'] });
+  await page.waitForFunction(total => document.querySelectorAll('#room-list .room-row[aria-pressed="true"]').length === total,
+    flat.document.rooms.length);
+  const regeneration = page.locator('#room-tile-regeneration');
+  const roomSlopes = regeneration.getByRole('checkbox', { name: 'Generate slopes', exact: true });
+  const roomRandomSeed = regeneration.locator('#room-tile-seed-random');
+  const roomSeed = regeneration.locator('#room-tile-seed');
+  assert.equal(await roomSlopes.isChecked(), false, 'Regeneration starts with the map setting.');
+  async function regenerate(expectedSeed) {
+    const saved = page.waitForResponse(response => response.url().endsWith('/api/command')
+      && response.request().postDataJSON()?.action === 'roomRandomizeTiles');
+    await regeneration.getByRole('button', { name: 'Randomize selected room tiles', exact: true }).click();
+    const result = await saved;
+    assert.ok(result.ok(), await result.text());
+    if (expectedSeed !== undefined) assert.equal(result.request().postDataJSON().seed, Number(expectedSeed));
+    return state();
+  }
+  const rolled = await rerollSeed(regeneration, roomSeed);
+  assert.ok(await roomRandomSeed.isChecked());
+  await regenerate(rolled);
+  await regenerate();
+  assert.notEqual(await roomSeed.inputValue(), rolled, 'The auto mode rolls again after the selected seed is used.');
+  await roomRandomSeed.uncheck();
+  await rerollSeed(regeneration, roomSeed);
+  assert.equal(await roomRandomSeed.isChecked(), false);
+  await roomSeed.fill('42');
+  await roomSlopes.check();
+  const remixed = await regenerate();
+  assert.ok(remixed.document.rooms.some(room => room.foreground.some(cell => cell.shape > 0)));
+  assert.deepEqual(remixed.document.properties, flat.document.properties);
+  await roomSlopes.uncheck();
+  const squared = await regenerate();
+  assert.ok(squared.document.rooms.every(room => room.foreground.every(cell => !cell.shape)));
+  assert.deepEqual(squared.document.rooms.map(room => room.objects), flat.document.rooms.map(room => room.objects));
   assert.deepEqual(errors, []);
-  console.log('Procedural generation passed save, cancel, chip filters, default terrain and both editor animations.');
+  console.log('Procedural generation, both seed rerolls, immediate play, and selected-room slopes passed.');
 } finally { await browser.close(); }

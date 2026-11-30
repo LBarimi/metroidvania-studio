@@ -34,6 +34,25 @@ test('repeatable spawn and tile collisions keep play inside the selected room', 
   assert.equal(a.motion, 'idle');
 });
 
+test('the player stays grounded when walking or running across mixed flats and ramps', () => {
+  const terrain = room(Array.from({ length: 7 }, (_, i) => cell(4 + i, 1, 'terrain', i === 0 ? 2 : i === 6 ? 1 : 0)));
+  terrain.objects = [marker('start', 'Spawn', 2, 1)];
+  for (const run of [false, true]) {
+    const session = new PlaySession(terrain, () => true);
+    for (const horizontal of [1, -1]) {
+      let climbed = false;
+      const frames = run ? 150 : 240;
+      for (let i = 0; i < frames; i++) {
+        advance(session, 1, { horizontal, run });
+        climbed ||= session.position.y > 1.95;
+        assert.ok(session.onGround, 'a ramp should not interrupt ground movement');
+      }
+      assert.ok(climbed);
+      assert.ok(Math.abs(session.position.y - 1) < .00001);
+    }
+  }
+});
+
 test('ladder motion and drop-through platforms use the traversal tiles', () => {
   const terrain = room([
     ...Array.from({ length: 5 }, (_, y) => cell(6, y + 1, 'traversal-ladder')),

@@ -4,7 +4,25 @@ export function generationProgress(start: number): number {
   return Math.min(1, Math.max(0, (performance.now() - start) / 1000));
 }
 
-export function generationSettings(presets: Map<string, string>, t: (key: string) => string, previousSeed?: string, terrain: [string, string][] = []) {
+export function rollSeed(previous?: number): number {
+  const next = new Int32Array(1);
+  do { crypto.getRandomValues(next); } while (next[0] === previous);
+  return next[0];
+}
+
+export function seedControls(input: HTMLInputElement, caption: string, reroll: () => void): HTMLElement {
+  const controls = document.createElement('div');
+  controls.className = 'seed-controls';
+  const button = document.createElement('button');
+  button.type = 'button'; button.className = 'icon seed-reroll'; button.textContent = '↻';
+  button.title = caption; button.setAttribute('aria-label', caption);
+  button.addEventListener('click', reroll);
+  controls.append(input, button);
+  return controls;
+}
+
+export function generationSettings(presets: Map<string, string>, t: (key: string) => string, previousSeed?: string,
+  terrain: [string, string][] = [], previousSlopes = true) {
   const form = document.createElement('div');
   form.className = 'generation-settings';
 
@@ -37,10 +55,16 @@ export function generationSettings(presets: Map<string, string>, t: (key: string
   field('generationRooms', count);
 
   const seed = document.createElement('input');
-  seed.type = 'number'; seed.min = '-2147483648'; seed.max = '2147483647'; seed.step = '1';
-  const randomSeed = () => String(crypto.getRandomValues(new Int32Array(1))[0]);
-  seed.value = randomSeed(); seed.disabled = true;
-  field('generationSeed', seed);
+  seed.id = 'generation-seed'; seed.type = 'number'; seed.min = '-2147483648'; seed.max = '2147483647'; seed.step = '1';
+  seed.value = String(rollSeed()); seed.disabled = true;
+  let manualSeed = previousSeed;
+  const seedRow = document.createElement('div'), seedLabel = document.createElement('label');
+  seedRow.className = 'generation-seed-row';
+  seedLabel.htmlFor = seed.id; seedLabel.textContent = t('generationSeed');
+  seedRow.append(seedLabel, seedControls(seed, t('generationRerollSeed'), () => {
+    manualSeed = seed.value = String(rollSeed(seed.valueAsNumber));
+  }));
+  form.append(seedRow);
   const toggles = document.createElement('div');
   toggles.className = 'generation-toggles';
   const random = checkbox(toggles, 'randomSeed', t('generationRandomSeed'));
@@ -49,9 +73,8 @@ export function generationSettings(presets: Map<string, string>, t: (key: string
   generateTiles.id = 'generation-tiles';
   generateTiles.checked = true;
   form.append(toggles);
-  let manualSeed = previousSeed;
   random.addEventListener('change', () => {
-    if (random.checked) { manualSeed = seed.value; seed.value = randomSeed(); }
+    if (random.checked) { manualSeed = seed.value; seed.value = String(rollSeed(seed.valueAsNumber)); }
     else { seed.value = manualSeed ?? seed.value; }
     seed.disabled = random.checked;
     if (!random.checked) { seed.focus(); seed.select(); }
@@ -82,8 +105,13 @@ export function generationSettings(presets: Map<string, string>, t: (key: string
   const difficulty = document.createElement('select');
   for (const level of ['progressive', 'easy', 'normal', 'hard']) difficulty.add(new Option(t('generationDifficulty.' + level), level));
   field('generationDifficulty', difficulty);
+  const slopeOptions = document.createElement('div');
+  slopeOptions.className = 'generation-toggles';
+  const slopes = checkbox(slopeOptions, 'tileSlopes', t('generationSlopes'));
+  slopes.checked = previousSlopes;
+  form.append(slopeOptions);
   function showTileFields() {
-    terrainTheme.parentElement!.hidden = difficulty.parentElement!.hidden = !generateTiles.checked;
+    terrainTheme.parentElement!.hidden = difficulty.parentElement!.hidden = slopeOptions.hidden = !generateTiles.checked;
   }
   generateTiles.addEventListener('change', showTileFields); showTileFields();
 
@@ -104,7 +132,7 @@ export function generationSettings(presets: Map<string, string>, t: (key: string
     if (!selected.length) throw new Error('@generationColorsRequired');
     if (!automaticThemes && selected.length > roomCount) throw new Error('@generationTooManyColors');
     return { roomCount, seed: seedValue, chipIds, colors: selected, automaticThemes,
-      ...(generateTiles.checked ? { generateTiles: true, tileTheme: terrainTheme.value, tileDifficulty: difficulty.value } : {}) };
+      ...(generateTiles.checked ? { generateTiles: true, tileTheme: terrainTheme.value, tileDifficulty: difficulty.value, tileSlopes: slopes.checked } : {}) };
   }
   return { form, count, read };
 }
