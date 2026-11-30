@@ -19,7 +19,7 @@ internal static class HeadlessGeneration
 
     internal static object Generate(Options options, WorkspaceFiles files, CancellationToken cancellation)
     {
-        options.Only("workspace", "map", "rooms", "seed", "tiles", "theme", "difficulty", "chips", "exclude-chips", "colors", "name", "force", "expected-revision", "dry-run", "read-only");
+        options.Only("workspace", "map", "rooms", "seed", "tiles", "theme", "difficulty", "no-slopes", "chips", "exclude-chips", "colors", "name", "force", "expected-revision", "dry-run", "read-only");
         string path = options.Required("map");
         bool dryRun = options.Flag("dry-run");
         using var edit = files.BeginEdit(dryRun);
@@ -74,7 +74,7 @@ internal static class HeadlessGeneration
         MapCameraSettings.Apply(doc, camera.ppu, camera.referenceWidth, camera.referenceHeight);
         bool tiles = options.Flag("tiles") || options.Value("theme") != null || options.Value("difficulty") != null;
         MapMinimapGenerator.Populate(doc, count, chips, colors, options.Value("colors") == null, seed, catalog.Materials,
-            tiles, options.Value("theme") ?? "auto", options.Value("difficulty") ?? "progressive");
+            tiles, options.Value("theme") ?? "auto", options.Value("difficulty") ?? "progressive", !options.Flag("no-slopes"));
         string json = MapDocumentStore.Serialize(doc);
         cancellation.ThrowIfCancellationRequested();
         string? revision = dryRun ? previous : files.Write(path, json, previous, !exists, cancellation);

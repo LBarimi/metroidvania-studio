@@ -61,7 +61,7 @@ internal sealed class RoomTerrainLayout
         };
     }
 
-    internal void Paint(MapRoom room, string material, int roomCount, MapObject spawn = null, MapObject checkpoint = null)
+    internal void Paint(MapRoom room, string material, int roomCount, bool useSlopes, MapObject spawn = null, MapObject checkpoint = null)
     {
         long roomBytes = MapDocumentStore.MaximumFileBytes / roomCount;
         int metadataBytes = Encoding.UTF8.GetByteCount(MapJson.ToJson(room));
@@ -95,9 +95,31 @@ internal sealed class RoomTerrainLayout
                 room.foreground.Add(new MapCell { x = x, y = y, material = tile switch {
                     Tile.Rung => Ladder, Tile.Bridge => Floor, _ => material } });
             }
+        if (useSlopes) SmoothGround(room, material);
     }
 
     private bool Solid(int x, int y) => tiles[x,y] is Tile.Rock or Tile.Landing;
+
+    private void SmoothGround(MapRoom room, string material)
+    {
+        // Only shape terrain that survived the map's size budget.
+        var terrain = room.foreground.Where(c => c.material == material).ToDictionary(c => (c.x, c.y));
+        var markers = room.objects.Where(o => o.definition is "Spawn" or "Respawn")
+            .Select(o => ((int)Math.Floor(o.x), (int)Math.Floor(o.y) - 1)).ToHashSet();
+        for (int x = 2; x < width - 2; x++)
+        {
+            int y = ground[x] - 1;
+            if (y == 0 || tiles[x,y] != Tile.Rock || tiles[x,y+1] != Tile.Air || tiles[x,y+2] != Tile.Air ||
+                !terrain.TryGetValue((x,y), out var ramp) || !terrain.ContainsKey((x,y-1)) || markers.Contains((x,y))) continue;
+
+            // Shave the high cell of a one-tile step. Its full edge meets the
+            // uphill bank, and its low tip meets the downhill floor.
+            bool Joins(int low, int high) => ground[low] == y && ground[high] > y &&
+                tiles[low,y] == Tile.Air && terrain.ContainsKey((low,y-1)) && terrain.ContainsKey((high,y));
+            if (Joins(x-1, x+1)) ramp.shape = TileShape.BottomRight;
+            else if (Joins(x+1, x-1)) ramp.shape = TileShape.BottomLeft;
+        }
+    }
 
     private void PlaceMarker(MapObject marker, int preferredColumn, MapObject other = null)
     {

@@ -13,11 +13,11 @@ internal static class TilemapGenerationTests
             if (ColorText.TryParseHtmlString(color, out var tint)) brush.SetTheme(id, tint);
             materials.Add(id, brush);
         }
-        MapDocument Generate(string level, string theme = "auto", int count = 64, string[]? chips = null, int seed = 42)
+        MapDocument Generate(string level, string theme = "auto", int count = 64, string[]? chips = null, int seed = 42, bool slopes = true)
         {
             var doc = new MapDocument { rooms = MapMinimapGenerator.Generate(count, chips ?? MapMinimapChips.ById.Keys.ToArray(),
                 ["#827661", "#749da4"], false, seed) };
-            MapTilemapGenerator.Fill(doc, materials, theme, level, seed);
+            MapTilemapGenerator.Fill(doc, materials, theme, level, seed, slopes);
             return doc;
         }
         var map = Generate("progressive");
@@ -39,6 +39,8 @@ internal static class TilemapGenerationTests
         int LadderCount(MapDocument doc) => doc.rooms.Sum(r => r.foreground.Count(c => c.material == MapTilemapGenerator.Ladder));
         if (LadderCount(easy) <= LadderCount(hard)) throw new Exception("Hard shafts should trade some climbs for jumps.");
         CheckPassages(map);
+        var flat = Generate("progressive", slopes: false);
+        CheckGroundSlopes(map, flat);
         var redraw = map.Clone();
         var selection = redraw.rooms.Where((_, i) => i % 3 != 0).Select(r => r.id).ToHashSet();
         MapTilemapGenerator.RandomizeSelected(redraw, selection, materials, 371);
@@ -88,6 +90,34 @@ internal static class TilemapGenerationTests
         var singleRoom = new MapDocument { rooms = MapMinimapGenerator.Generate(1, ["8x8"], ["#827661"], false, 12) };
         MapTilemapGenerator.Fill(singleRoom, materials, "auto", "normal", 12);
         CheckPlayMarkers(singleRoom);
+    }
+
+    private static void CheckGroundSlopes(MapDocument map, MapDocument flat)
+    {
+        var directions = new HashSet<TileShape>();
+        foreach (var room in map.rooms)
+        {
+            var cells = room.foreground.ToDictionary(c => (c.x, c.y));
+            foreach (var cell in room.foreground.Where(c => c.shape != TileShape.Solid))
+            {
+                int uphill = cell.shape == TileShape.BottomRight ? 1 : -1;
+                var higher = cells.GetValueOrDefault((cell.x + uphill, cell.y));
+                var lower = cells.GetValueOrDefault((cell.x - uphill, cell.y - 1));
+                var support = cells.GetValueOrDefault((cell.x, cell.y - 1));
+                if (cell.shape is not (TileShape.BottomLeft or TileShape.BottomRight) ||
+                    higher?.material != cell.material || lower?.material != cell.material || support?.material != cell.material ||
+                    cells.ContainsKey((cell.x, cell.y + 1)))
+                    throw new Exception("A generated ramp must join the same terrain on both sides and have headroom.");
+                directions.Add(cell.shape);
+            }
+        }
+        if (directions.Count != 2) throw new Exception("Expected rising and falling ramps.");
+        if (flat.rooms.SelectMany(r => r.foreground).Any(c => c.shape != TileShape.Solid))
+            throw new Exception("Turning slopes off must retain square tiles.");
+        var squared = map.Clone();
+        foreach (var cell in squared.rooms.SelectMany(r => r.foreground)) cell.shape = TileShape.Solid;
+        if (MapDocumentStore.Serialize(squared) != MapDocumentStore.Serialize(flat))
+            throw new Exception("The slope option must preserve terrain positions, traversal tiles, objects and room layout.");
     }
 
     private static void CheckPlayMarkers(MapDocument map)

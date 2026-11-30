@@ -771,9 +771,10 @@ public sealed partial class EditorWorkspace
                 var terrainRooms = Canvas.RoomEditor.SelectedIds;
                 int terrainSeed = I(command, "seed", Random.Shared.Next());
                 int? ladderCount = command.TryGetProperty("ladderCount", out var ladders) ? ladders.GetInt32() : null;
+                bool? terrainSlopes = command.TryGetProperty("tileSlopes", out var slopes) ? slopes.GetBoolean() : null;
                 Session.Execute("Randomize selected room tiles", document =>
                 {
-                    if (!MapTilemapGenerator.RandomizeSelected(document, terrainRooms, Catalog.Materials, terrainSeed, ladderCount))
+                    if (!MapTilemapGenerator.RandomizeSelected(document, terrainRooms, Catalog.Materials, terrainSeed, ladderCount, terrainSlopes))
                         notice = "@roomRandomizeLadderFallback";
                 });
                 break;
@@ -857,10 +858,12 @@ public sealed partial class EditorWorkspace
                         throw new ArgumentException("@generationInvalidSeed");
                     MapMinimapGenerator.Populate(created, I(command, "roomCount"), Read<string[]>(command.GetProperty("chipIds")),
                         Read<string[]>(command.GetProperty("colors")), B(command, "automaticThemes"), seed, Catalog.Materials,
-                        B(command, "generateTiles"), S(command, "tileTheme", "auto"), S(command, "tileDifficulty", "normal"));
+                        B(command, "generateTiles"), S(command, "tileTheme", "auto"), S(command, "tileDifficulty", "normal"),
+                        B(command, "tileSlopes", true));
                     MapDocumentStore.Serialize(created);
                 }
                 Session.New(created);
+                if (action == "generateMinimap") Canvas.SelectRoom(created.rooms[0].id);
                 InvalidateDiskContentProbe();
                 diskFingerprint = null; observedDiskFingerprint = null; rejectedDiskFingerprint = null; observedDiskMissing = false;
                 SetDiskHealthNotice(null); break;

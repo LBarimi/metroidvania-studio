@@ -19,8 +19,8 @@ import { syncLabels } from './sync-status.js';
 import { MapCanvas } from './map-canvas.js';
 import { MiniMap, roomColor } from './minimap.js';
 import { chipGroups, type MinimapEditTools } from './minimap-drawing.js';
-import { generationSettings } from './minimap-generation.js';
-import { MINIMAP_SEED_PROPERTY } from './contracts.generated.js';
+import { generationSettings, rollSeed, seedControls } from './minimap-generation.js';
+import { MINIMAP_SEED_PROPERTY, TILE_SLOPES_PROPERTY } from './contracts.generated.js';
 import { defaultMinimapColor, minimapColorProperty, minimapRegionColorProperty } from './minimap-shape.js';
 import { activeRoom, colorCss, tileLayer, isTraversalMaterial, TOOLS, LAYERS, SHAPES, MAX_BRUSH_SIZE } from './types.js';
 import type { State, Room, Point, SpriteRect, Property, MapObject, CommandExpectation, CommandValues, Definition, Material } from './types.js';
@@ -35,8 +35,8 @@ let lastNotice = '';
 let clipboardScope: 'room' | 'content' = 'content';
 let inspectorSelectionKey = '';
 const roomTileSettings = {
-  randomSeed: true, seed: '0', displayedSeed: crypto.getRandomValues(new Int32Array(1))[0],
-  randomLadders: true, ladders: '0'
+  randomSeed: true, seed: '0', displayedSeed: rollSeed(), rolledSeed: undefined as number | undefined,
+  randomLadders: true, ladders: '0', slopes: undefined as boolean | undefined
 };
 let inspectorSelectionIds: string[] = [], inspectorSelectionVersion = 0, inspectorObjectVersion = 0;
 let inspectorObjectSource: MapObject[] | null = null;
@@ -404,6 +404,10 @@ async function save(saveAs = false, requireSavedFile = false): Promise<CommandEx
   finally { fileBusy = false; }
 }
 
+function mapUsesGeneratedSlopes(snapshot: State): boolean {
+  return snapshot.document.properties.find(p => p.key === TILE_SLOPES_PROPERTY)?.value !== 'false';
+}
+
 async function prepareGeneration(): Promise<void> {
   await settleFileSnapshot();
   if (!state || fileBusy || viewMode === 'minimap' || map.cameraPreview || document.querySelector('dialog[open]')) return;
@@ -423,8 +427,9 @@ async function prepareGeneration(): Promise<void> {
   function configure(expected: CommandExpectation, discardChanges: boolean) {
     dialog.close();
     const previousSeed = state?.document.properties.find(p => p.key === MINIMAP_SEED_PROPERTY)?.value;
+    const previousSlopes = !state || mapUsesGeneratedSlopes(state);
     const terrain = state?.catalog.materials.filter(m => m.themeId && !isTraversalMaterial(m.id)) ?? [];
-    const settings = generationSettings(regionPresets(), key => locale.t(key), previousSeed, terrain.map(m => [m.id, materialName(m)]));
+    const settings = generationSettings(regionPresets(), key => locale.t(key), previousSeed, terrain.map(m => [m.id, materialName(m)]), previousSlopes);
     const config = showModal(locale.t('proceduralGeneration'), body => body.append(settings.form), async () => {
       const options = settings.read();
       await run('generateMinimap', { ...options, discard: discardChanges }, expected);
@@ -996,7 +1001,8 @@ function renderInspector(force = false): void {
   const selection = state.selection, inspectorSelection = [selection.roomId, selection.roomIds, selection.tool, selection.layer, selection.shape,
     selection.material, selection.brushSize, selection.filled, selection.objectDefinition, selection.groupId,
     selection.hiddenLayers, selection.lockedLayers, selection.area, selection.nodes, inspectorSelectionVersion];
-  const key = JSON.stringify([state.instanceId, state.catalogRevision, inspectorSelection, contentKey, state.camera.referenceWidth, state.camera.referenceHeight, languageVersion]); if (!force && lastInspectorKey === key) return; lastInspectorKey = key;
+  const tileSlopes = roomTileSettings.slopes ?? mapUsesGeneratedSlopes(state);
+  const key = JSON.stringify([state.instanceId, state.catalogRevision, inspectorSelection, contentKey, state.camera.referenceWidth, state.camera.referenceHeight, tileSlopes, languageVersion]); if (!force && lastInspectorKey === key) return; lastInspectorKey = key;
   inspector.replaceChildren(); const heading = text('div', '', 'inspector-heading'); heading.append(text('strong', locale.t('inspector')), button('×', () => { inspectorHidden = true; updateView(); }, 'ghost icon')); inspector.append(heading);
   if (!room) { inspector.append(text('div', locale.t('noSelection'), 'empty')); return; }
   const expectation = expectedAt(state); if (selected.length) objectInspector(inspector, selected, expectation); else roomInspector(inspector, expectation);
@@ -1014,9 +1020,9 @@ function renderInspector(force = false): void {
   // tile/object edit. Capture the revision when the user opens the confirmation dialog,
   // rather than retaining the revision from the last inspector render.
   actions.append(button(locale.t('clearLayer'), () => confirmRun(locale.t('confirmClearLayer'), 'clearLayer'), 'danger'), button(locale.t('clearObjects'), () => confirmRun(locale.t('confirmClearObjects'), 'clearObjects'), 'danger')); inspector.append(actions);
-  if (actions.dataset.scope === 'room') inspector.append(roomTileRegeneration(state));
+  if (actions.dataset.scope === 'room') inspector.append(roomTileRegeneration(state, tileSlopes));
 }
-function roomTileRegeneration(snapshot: State): HTMLElement {
+function roomTileRegeneration(snapshot: State, tileSlopes: boolean): HTMLElement {
   const panel = section(locale.t('roomRandomizeSection'));
   panel.id = 'room-tile-regeneration';
   const fields = text('div', '', 'tile-regeneration-fields');
@@ -1034,6 +1040,7 @@ function roomTileRegeneration(snapshot: State): HTMLElement {
     const randomCaption = locale.t('roomRandomizeRandom');
     const [randomLabel, random] = check(randomCaption, settings[flag], checked => {
       settings[flag] = checked;
+      if (key === 'seed') settings.rolledSeed = undefined;
       sync();
     });
     random.id = input.id + '-random';
@@ -1045,28 +1052,36 @@ function roomTileRegeneration(snapshot: State): HTMLElement {
     }
     input.addEventListener('input', () => { settings[key] = input.value; });
     sync();
-    fields.append(label, randomLabel, input);
+    const control = key === 'seed' ? seedControls(input, locale.t('generationRerollSeed'), () => {
+      const next = rollSeed(input.valueAsNumber);
+      settings.displayedSeed = next;
+      settings.rolledSeed = settings.randomSeed ? next : undefined;
+      settings.seed = input.value = String(next);
+    }) : input;
+    fields.append(label, randomLabel, control);
     return input;
   }
   const seed = field('seed', 'randomSeed', locale.t('generationSeed'));
   const ladders = field('ladders', 'randomLadders', locale.t('roomRandomizeLadderCount'));
+  const [slopeLabel, slopes] = check(locale.t('generationSlopes'), tileSlopes, checked => { settings.slopes = checked; });
+  slopes.id = 'room-tile-slopes';
   const { selection } = snapshot;
   const targets = new Set(selection.roomIds);
   const blocked = !targets.size || selection.hiddenLayers.includes(0) || selection.lockedLayers.includes(0)
     || snapshot.document.rooms.some(room => targets.has(room.id) && (room.locked || !room.visible));
   const randomize = button(locale.t('roomRandomizeTiles'), async () => {
     if (randomize.disabled || !state) return;
-    const values: { seed: number; ladderCount?: number } = { seed: seed.valueAsNumber };
+    const values: { seed: number; ladderCount?: number; tileSlopes: boolean } = {
+      seed: seed.valueAsNumber, tileSlopes: slopes.checked
+    };
     if (!settings.randomLadders) {
       const count = ladders.valueAsNumber;
       if (!Number.isInteger(count) || count < 0) { ladders.focus(); throw new Error('@roomRandomizeInvalidLadderCount'); }
       values.ladderCount = Math.min(count, 2147483647);
     }
     if (settings.randomSeed) {
-      const next = new Int32Array(1);
-      do { crypto.getRandomValues(next); } while (next[0] === settings.displayedSeed);
-      settings.displayedSeed = values.seed = next[0];
-      seed.value = String(next[0]);
+      settings.displayedSeed = values.seed = settings.rolledSeed ?? rollSeed(settings.displayedSeed);
+      seed.value = String(values.seed);
     } else if (!Number.isInteger(values.seed) || !seed.validity.valid) {
       seed.focus();
       throw new Error('@generationInvalidSeed');
@@ -1074,6 +1089,7 @@ function roomTileRegeneration(snapshot: State): HTMLElement {
     randomize.disabled = true;
     try {
       const result = await run('roomRandomizeTiles', values, expectedAt(state));
+      if (settings.rolledSeed === values.seed) settings.rolledSeed = undefined;
       if (result.notice === '@roomRandomizeLadderFallback') {
         settings.randomLadders = true;
         settings.ladders = '0';
@@ -1086,7 +1102,7 @@ function roomTileRegeneration(snapshot: State): HTMLElement {
   randomize.id = 'room-randomize-tiles';
   randomize.disabled = blocked;
   randomize.title = locale.t(blocked && targets.size ? 'roomRandomizeProtected' : 'roomRandomizeHint');
-  panel.append(fields, randomize);
+  panel.append(fields, slopeLabel, randomize);
   return panel;
 }
 async function fitRoomToResolution(id: string): Promise<void> {

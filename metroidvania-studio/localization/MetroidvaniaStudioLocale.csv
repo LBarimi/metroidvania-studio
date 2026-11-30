@@ -134,6 +134,8 @@ external.generationDiscard,저장하지 않고 계속,Continue without saving,�
 external.generationRooms,방 개수,Room count,部屋数,房间数量,房間數量,Количество комнат
 external.generationSeed,시드,Seed,シード,种子,種子,Сид
 external.generationTiles,타일맵 자동 생성,Generate tilemap,タイルマップを自動生成,生成图块地图,生成圖塊地圖,Создать тайловую карту
+external.generationSlopes,경사면 생성,Generate slopes,斜面を生成,生成斜坡,生成斜坡,Создать склоны
+external.generationRerollSeed,시드 재굴림,Reroll seed,シードを振り直す,重新随机种子,重新隨機種子,Сменить зерно
 external.generationTerrain,지형 테마,Terrain theme,地形テーマ,地形主题,地形主題,Тема местности
 external.generationMatchRegion,지역색에 맞춤,Match region color,エリアの色に合わせる,匹配区域颜色,配合區域顏色,По цвету области
 external.generationDifficulty,난이도,Difficulty,難易度,难度,難度,Сложность

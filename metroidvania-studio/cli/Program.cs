@@ -107,7 +107,7 @@ internal sealed class Options
 {
     public string Command { get; private set; } = "help";
     private readonly Dictionary<string, string> values = new(StringComparer.Ordinal);
-    private static readonly HashSet<string> Flags = new(StringComparer.Ordinal) { "dry-run", "read-only", "force", "tiles" };
+    private static readonly HashSet<string> Flags = new(StringComparer.Ordinal) { "dry-run", "read-only", "force", "tiles", "no-slopes" };
     private static readonly HashSet<string> Values = new(StringComparer.Ordinal) { "workspace", "url", "layer", "x", "y", "width", "height", "map", "name", "batch", "script", "room", "output", "seed", "expected-revision", "rooms", "chips", "exclude-chips", "colors", "theme", "difficulty", "commands" };
     public void Only(params string[] allowed)
     {

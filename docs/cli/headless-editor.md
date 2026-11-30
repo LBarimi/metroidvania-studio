@@ -25,6 +25,7 @@ metroidvania-studio preview --workspace world --map Maps/World.map.json --output
 | `--tiles` | Fill the rooms with editable terrain, ladders and drop-through floors, and place Portal objects on both sides of each passage. |
 | `--theme auto` | Match the region color, or supply a terrain material ID from the workspace catalog. Selecting a theme enables tiles. |
 | `--difficulty progressive` | Also accepts `easy`, `normal`, or `hard`. Selecting a difficulty enables tiles. |
+| `--no-slopes` | Keep generated terrain square when tile generation is enabled. By default, suitable one-tile changes in floor height become slopes. |
 | `--name "World"` | Set the document name. |
 
 ## Edit the generated map
@@ -59,8 +60,8 @@ Send the action name in the top-level `action` field. A mutation returns a short
 | --- | --- |
 | Inspect | `state` (add `"full":true` for map JSON), `inspect` (room IDs and connections), `catalog` (materials, object definitions and palette groups), `files`, `queryTiles` (roomId, layer, x, y, width, height) |
 | Map files | `new`, `sampleWorld`, `open` (path), `import` (document), `importRooms` (documents), `save` (optional path), `exportRooms` (scope, directory, overwrite), `bundle` (new ZIP output). Replacing unsaved work requires `discard:true`. `browserOpen` and `browserSave` are the web file-handle bookkeeping actions. Use `open` and `save` for filesystem I/O. |
-| Generate in the open session | `generateMinimap` takes roomCount, seed, chipIds, colors and automaticThemes. Add generateTiles, tileTheme and tileDifficulty for terrain. Use `save` afterwards. |
-| Randomize selected room tiles | Select rooms with `selectRoom`, then run `roomRandomizeTiles`. Set `seed` to reproduce a reroll from the same map. Set `ladderCount` per room, including 0. An impossible count falls back to seeded generation for all selected rooms. One `undo` restores the previous terrain. |
+| Generate in the open session | `generateMinimap` takes roomCount, seed, chipIds, colors and automaticThemes. Add generateTiles, tileTheme and tileDifficulty for terrain. Set `tileSlopes: false` for square tiles. Use `save` afterwards. |
+| Randomize selected room tiles | Select rooms with `selectRoom`, then run `roomRandomizeTiles`. Set `seed` to reproduce a reroll from the same map. Set `ladderCount` per room, including 0. An impossible count falls back to seeded generation for all selected rooms. Pass `tileSlopes` to override the map's slope setting for this operation. One `undo` restores the previous terrain. |
 | Room chips and rooms | `roomAdd` (x, y, width, height), `selectRoom` (id, optional toggle), `roomMove`, `roomResize`, `roomProperties`, `roomResolutionFit`, `roomFitResolution`, `roomDelete`, `roomDeleteSelected`, `roomDuplicate`, `roomCopy`, `roomCut`, `roomPaste`, `roomFlip`, `roomRotate`, `roomMerge`, `roomSplit`. For grid-snapped chips use `minimap.place` in `applyBatch`. |
 | Tile tools and layers | `options` selects tool, layer, shape, material, brushSize, filled, groupId, hiddenLayers or lockedLayers. `pick`, `begin`, `drag`, `end` use x and y. `cancel` ends a gesture. `tileGesture` and `objectGesture` apply a point list with the editor's gesture preconditions. `clearLayer` and `clearObjects` use the current room. |
 | Selection and history | `selectArea` (x, y, width, height), `selectAll`, `moveSelection` (dx, dy), `copy`, `cut`, `paste` (x, y), `delete`, `flip` (horizontal), `rotate` (clockwise), `undo`, `redo` |

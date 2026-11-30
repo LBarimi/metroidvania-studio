@@ -9,7 +9,7 @@ public static partial class MapTilemapGenerator
 {
     /// <returns>Whether the requested ladder count fit every selected room.</returns>
     public static bool RandomizeSelected(MapDocument map, IReadOnlySet<string> selected,
-        IReadOnlyDictionary<string, TerrainTileSet> materials, int seed, int? ladderCount = null)
+        IReadOnlyDictionary<string, TerrainTileSet> materials, int seed, int? ladderCount = null, bool? useSlopes = null)
     {
         if (ladderCount < 0) throw new ArgumentException("@roomRandomizeInvalidLadderCount");
         var targets = map.rooms.Where(room => selected.Contains(room.id)).ToArray();
@@ -37,6 +37,7 @@ public static partial class MapTilemapGenerator
         var protectedGroups = map.layerGroups.Where(g => g.layer == MapLayer.ForegroundTiles)
             .Where(g => groupIndex.Access(g.id, "") is { Locked: true } or { Visible: false }).Select(g => g.id).ToHashSet();
         var random = new MapMinimapGenerator.LayoutRandom(seed);
+        bool generateSlopes = useSlopes ?? (map.properties.Find(p => p.key == SlopesProperty)?.value != "false");
         var adjusted = new List<(MapRoom Room, List<MapCell> Foreground)>();
         bool fits = true;
         foreach (var room in targets)
@@ -49,7 +50,7 @@ public static partial class MapTilemapGenerator
             var roomRandom = new MapMinimapGenerator.LayoutRandom(random.Next(int.MaxValue));
             if (room.width >= 8 && room.height >= 8)
                 new RoomTerrainLayout(room.width, room.height, openings.Doors(), terrain.ThemeId, tier, roomRandom)
-                    .Paint(room, terrain.AssetId, map.rooms.Count);
+                    .Paint(room, terrain.AssetId, map.rooms.Count, generateSlopes);
             else
                 openings.PaintNarrowRoom(roomRandom, terrain.AssetId);
             openings.Finish(terrain.AssetId, previous, protectedGroups);
