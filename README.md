@@ -22,6 +22,10 @@ Local LLMs with shell access can use the CLI to generate seeded tilemaps and dri
 
 ![Resize, rotate, and connect three ice cavern rooms](media/readme/resize-rotate-and-connect.gif)
 
+## Play Your World
+
+![Start a playtest, cross two portals, open the full minimap with M, then jump, climb, and keep playing in Map editor](media/readme/play-your-world.gif)
+
 ## Design Your Minimap
 
 ![Explore a world of five terrain themes, double-click an ice cavern to edit it, then zoom out](media/readme/explore-the-minimap.gif)
