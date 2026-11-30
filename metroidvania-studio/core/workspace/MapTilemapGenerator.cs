@@ -9,6 +9,7 @@ public static partial class MapTilemapGenerator
 {
     public const string Ladder = "traversal-ladder", Floor = "traversal-floor";
     public const string DifficultyProperty = "mapMaker.tileDifficulty";
+    public const string PortalTargetProperty = "targetPortalId";
 
     internal readonly record struct Door(int X, int Y, bool Side)
     {
@@ -38,23 +39,30 @@ public static partial class MapTilemapGenerator
         foreach (var edge in MiniMapGeometry.GetConnections(map))
         {
             int mid = (int)Math.Floor((edge.Start + edge.End) / 2);
-            foreach (string id in new[] { edge.RoomAId, edge.RoomBId })
+            string a = edge.RoomAId, b = edge.RoomBId;
+            string portalA = MapObjectIds.Derive("portal\0" + a + "\0" + b, objectIds);
+            string portalB = MapObjectIds.Derive("portal\0" + b + "\0" + a, objectIds);
+            void AddPortal(string id, string portalId, string targetId)
             {
                 var room = rooms[id];
                 int x = edge.Vertical ? Math.Clamp((int)edge.Coordinate - room.x, 0, room.width - 1) : mid - room.x;
                 int y = edge.Vertical ? mid - room.y : Math.Clamp((int)edge.Coordinate - room.y, 0, room.height - 1);
                 var door = new Door(x, y, edge.Vertical);
                 doors[id].Add(door);
-                string neighborId = id == edge.RoomAId ? edge.RoomBId : edge.RoomAId;
                 room.objects.Add(new MapObject {
-                    id = MapObjectIds.Derive("portal\0" + id + "\0" + neighborId, objectIds),
+                    id = portalId,
                     definition = "Portal", layer = MapLayer.Entities,
                     x = door.X, y = door.Y, width = door.Width, height = door.Height,
-                    properties = [new MapProperty { key = "desc", value = "" }]
+                    properties = [
+                        new MapProperty { key = "desc", value = "" },
+                        new MapProperty { key = PortalTargetProperty, value = targetId }
+                    ]
                 });
             }
-            neighbors[edge.RoomAId].Add(edge.RoomBId);
-            neighbors[edge.RoomBId].Add(edge.RoomAId);
+            AddPortal(a, portalA, portalB);
+            AddPortal(b, portalB, portalA);
+            neighbors[a].Add(b);
+            neighbors[b].Add(a);
         }
         var distance = new Dictionary<string, int> { [map.rooms[0].id] = 0 };
         var queue = new Queue<string>(distance.Keys);
@@ -63,6 +71,16 @@ public static partial class MapTilemapGenerator
                 if (distance.TryAdd(next, distance[current] + 1)) queue.Enqueue(next);
         int farthest = distance.Values.Max();
         var random = new MapMinimapGenerator.LayoutRandom(seed);
+        MapObject AddMarker(MapRoom room, string definition)
+        {
+            var marker = new MapObject {
+                id = MapObjectIds.Derive(definition + "\0" + room.id, objectIds),
+                definition = definition, layer = MapLayer.Entities,
+                properties = [new MapProperty { key = "desc", value = "" }]
+            };
+            room.objects.Add(marker);
+            return marker;
+        }
         foreach (var room in map.rooms)
         {
             ColorText.TryParseHtmlString(room.properties.First(p => p.key == MapMinimapShape.RegionColorProperty).value, out var color);
@@ -73,7 +91,9 @@ public static partial class MapTilemapGenerator
             room.properties.Add(new MapProperty { key = DifficultyProperty, value = new[] { "easy", "normal", "hard" }[tier] });
             var roomRandom = new MapMinimapGenerator.LayoutRandom(random.Next(int.MaxValue));
             var layout = new RoomTerrainLayout(room.width, room.height, doors[room.id], terrain.ThemeId, tier, roomRandom);
-            layout.Paint(room, terrain.AssetId, map.rooms.Count);
+            var spawn = room == map.rooms[0] ? AddMarker(room, "Spawn") : null;
+            var checkpoint = AddMarker(room, "Respawn");
+            layout.Paint(room, terrain.AssetId, map.rooms.Count, spawn, checkpoint);
         }
     }
 

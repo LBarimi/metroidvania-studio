@@ -61,7 +61,7 @@ internal sealed class RoomTerrainLayout
         };
     }
 
-    internal void Paint(MapRoom room, string material, int roomCount)
+    internal void Paint(MapRoom room, string material, int roomCount, MapObject spawn = null, MapObject checkpoint = null)
     {
         long roomBytes = MapDocumentStore.MaximumFileBytes / roomCount;
         int metadataBytes = Encoding.UTF8.GetByteCount(MapJson.ToJson(room));
@@ -72,9 +72,11 @@ internal sealed class RoomTerrainLayout
         ShapeCavern(compact);
         if (form == RoomForm.Ravine) SpanRavine();
         if (form == RoomForm.Gallery) BuildGallery();
-        int flightHeight = compact ? 10 : form == RoomForm.Shaft ? 4 + variation * 2 : 5;
+        int flightHeight = compact ? 14 : form == RoomForm.Shaft ? 4 + variation * 2 : 5;
         ConnectUpperPassages(flightHeight);
         OpenDoors();
+        if (spawn != null) PlaceMarker(spawn, width / 2);
+        if (checkpoint != null) PlaceMarker(checkpoint, width / 2, spawn);
 
         // A 1,024-room document must fit the same save format as a single room. On
         // large worlds retain the playable contour first, then pack the buried rock.
@@ -96,6 +98,28 @@ internal sealed class RoomTerrainLayout
     }
 
     private bool Solid(int x, int y) => tiles[x,y] is Tile.Rock or Tile.Landing;
+
+    private void PlaceMarker(MapObject marker, int preferredColumn, MapObject other = null)
+    {
+        var columns = Enumerable.Range(1, width - 2).OrderBy(x => Math.Abs(x - preferredColumn)).ToArray();
+        bool Safe((int X, int Y) p) => p.Y > 0 && p.Y < height - 2 && !Solid(p.X, p.Y) && !Solid(p.X, p.Y + 1)
+            && (Solid(p.X, p.Y - 1) || tiles[p.X, p.Y - 1] == Tile.Bridge)
+            && (other == null || p.X != other.x || p.Y != other.y);
+        var site = columns.Select(x => (X: x, Y: ground[x])).FirstOrDefault(Safe);
+        if (site.Y == 0)
+            site = columns.SelectMany(x => Enumerable.Range(1, height - 3).Select(y => (X: x, Y: y))).FirstOrDefault(Safe);
+        if (site.Y == 0)
+        {
+            // Keep a supported landing even if every natural surface was cut by shafts or shelves.
+            int x = other?.x == preferredColumn ? preferredColumn - 1 : preferredColumn;
+            int y = ground[x];
+            if (!Solid(x, y - 1)) tiles[x, y - 1] = Tile.Bridge;
+            Reserve(x, y);
+            site = (x, y);
+        }
+        marker.x = site.X;
+        marker.y = site.Y;
+    }
 
     private void ShapeCavern(bool compact)
     {
