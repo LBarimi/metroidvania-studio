@@ -53,6 +53,7 @@ export class MiniMap {
   private wheelReset = 0;
   private readonly readOnly: boolean;
   private highlightedRoomId?: string;
+  private zoomToRoom = false;
   private shapes = new WeakMap<Room, MinimapShape | null>();
   constructor(canvas: HTMLCanvasElement, select?: (id: string) => void, open: (id: string) => void = () => {}, edit?: MinimapEditTools) {
     this.canvas = canvas; this.readOnly = !select; this.edit = edit;
@@ -160,11 +161,13 @@ export class MiniMap {
     if (this.active && state.document.rooms.length && (!this.initialized || (this.readOnly && changed))) this.fit();
     else if (changed) this.requestDraw();
   }
-  highlightRoom(id: string): void {
-    if (this.highlightedRoomId === id) return;
+  highlightRoom(id: string, zoomToRoom = false): void {
+    if (this.highlightedRoomId === id && this.zoomToRoom === zoomToRoom) return;
     this.highlightedRoomId = id;
+    this.zoomToRoom = zoomToRoom;
     this.canvas.dataset.roomId = id;
-    this.requestDraw();
+    if (zoomToRoom) this.fit();
+    else this.requestDraw();
   }
   showGeneration(): void {
     this.cancelInteraction();
@@ -186,7 +189,16 @@ export class MiniMap {
     if (this.edit) { x -= 32; y -= 32; right += 32; top += 32; }
     this.center = { x: (x + right) / 2, y: (y + top) / 2 };
     const padding = this.readOnly ? 18 : 90;
-    this.scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, Math.min(Math.max(1, bounds.width - padding) / Math.max(1, right - x), Math.max(1, bounds.height - padding) / Math.max(1, top - y)))); this.requestDraw();
+    const scaleToFit = (width: number, height: number) =>
+      Math.min(Math.max(1, bounds.width - padding) / Math.max(1, width), Math.max(1, bounds.height - padding) / Math.max(1, height));
+    let scale = scaleToFit(right - x, top - y);
+    const focus = this.zoomToRoom ? rooms.find(room => room.id === this.highlightedRoomId) : undefined;
+    if (focus) {
+      this.center = { x: focus.x + focus.width / 2, y: focus.y + focus.height / 2 };
+      scale = Math.max(scale, scaleToFit(Math.max(48, focus.width * 1.55), Math.max(32, focus.height * 1.55)));
+    }
+    this.scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
+    this.requestDraw();
   }
   frameRoom(): void { const r = this.state?.document.rooms.find(r => r.id === this.state?.selection.roomId); if (r) this.center = { x: r.x + r.width / 2, y: r.y + r.height / 2 }; this.requestDraw(); }
   private point(event: MouseEvent): Point { const r = this.canvas.getBoundingClientRect(); return { x: event.clientX - r.left, y: event.clientY - r.top }; }

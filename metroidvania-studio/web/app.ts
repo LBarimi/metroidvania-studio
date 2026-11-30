@@ -124,7 +124,12 @@ const overlayActions = text('div', '', 'canvas-overlay-actions');
 overlayActions.append(playButton, generateButton);
 const canvasOverlays = text('div', '', 'canvas-overlays');
 canvasOverlays.append(overlayActions, preview.element);
-const play = new PlayScreen(map, () => { updatePlayControls(); preview.setVisible(viewMode === 'map' && !play.active); });
+let playWorldMap: { dialog: HTMLDialogElement; minimap: MiniMap } | null = null;
+const play = new PlayScreen(map, () => {
+  if (!play.active) playWorldMap?.dialog.close();
+  updatePlayControls();
+  preview.setVisible(viewMode === 'map' && !play.active);
+});
 drawingCanvas.after(canvasOverlays, play.element);
 const drawingPanel = text('aside', '', 'inspector minimap-drawing-panel'); drawingPanel.hidden = true;
 el('inspector').after(drawingPanel);
@@ -643,6 +648,29 @@ async function stopPlay(): Promise<void> {
   if (viewMode === 'game') await switchView('map');
   if (viewMode === 'map') el('map-canvas').focus();
   if (viewMode === 'drawing') drawingCanvas.focus();
+}
+function openPlayWorldMap(): void {
+  const roomId = play.roomId;
+  if (!state || !roomId || playWorldMap) return;
+  const title = locale.t('playWorldMap');
+  const canvas = document.createElement('canvas');
+  canvas.id = 'play-world-minimap';
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', title);
+  const minimap = new MiniMap(canvas);
+  minimap.setState(state);
+  minimap.highlightRoom(roomId);
+  const dialog = showModal(title, body => body.append(canvas));
+  dialog.id = 'play-world-map';
+  playWorldMap = { dialog, minimap };
+  play.setMapOpen(true);
+  minimap.setActive(true);
+  dialog.addEventListener('close', () => {
+    minimap.dispose();
+    playWorldMap = null;
+    play.setMapOpen(false);
+    if (viewMode === 'game' && play.active) play.canvas.focus();
+  });
 }
 async function startSelectedRoom(): Promise<void> {
   await map.settled(); await api.settled();
@@ -1227,6 +1255,7 @@ function stateChanged(): void {
     el('toast').hidden = true; clearTimeout(toastTimer);
   }
   lastNotice = state.notice || ''; map.setState(state); mini.setState(state); drawing.setState(state); play.sync(state); updatePlayControls(); cameraControls?.update(map.cameraProfile); queuePanels(); drawStatus();
+  playWorldMap?.minimap.setState(state);
 }
 api.addEventListener('state', stateChanged); api.addEventListener('busy', () => drawStatus()); api.addEventListener('error', event => toast((event as CustomEvent).detail));
 api.addEventListener('connection', () => drawStatus()); api.addEventListener('offline', () => drawStatus());
@@ -1247,6 +1276,11 @@ document.addEventListener('keydown', event => {
   if (document.querySelector('.menu-popup:not([hidden])')) return;
   const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || (event.target as HTMLElement)?.isContentEditable;
   if (typing && !(key === 's' && mod)) return;
+  if (!mod && !event.altKey && key === 'm' && viewMode === 'game' && play.active) {
+    event.preventDefault();
+    if (!event.repeat) openPlayWorldMap();
+    return;
+  }
   if (!mod && !event.altKey && (viewMode === 'game' && (event.target === play.canvas || key === 'escape')
     || play.active && viewMode === 'map' && event.target === el('map-canvas'))) {
     if (key === 'escape') { event.preventDefault(); void stopPlay(); return; }

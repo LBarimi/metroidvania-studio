@@ -133,9 +133,10 @@ try {
     foreground: Array.from({ length: 12 }, (_, col) => ({ x: col, y: 0, shape: 0, material: 'terrain', groupId: '' })),
     objects
   });
-  const twoRooms = { ...original, rooms: [
+  const portalWorld = { ...original, rooms: [
     linkedRoom(first, 0, [object('1', 'Spawn', 9), object('2', 'Portal', 11)]),
-    linkedRoom(second, 12, [object('3', 'Portal', 0), object('4', 'Respawn', 1)])
+    linkedRoom(second, 12, [object('3', 'Portal', 0), object('4', 'Respawn', 1)]),
+    { ...linkedRoom('distant-room', 512, []), properties: [{ key: 'mapMaker.minimapRegionColor', value: '#ff00ff' }] }
   ] };
   async function load(document) {
     const { instanceId, revision } = await state();
@@ -147,23 +148,44 @@ try {
   const shownRoom = id => page.waitForFunction(id => document.querySelector('#game-screen-canvas').dataset.roomId === id
     && document.querySelector('#play-minimap').dataset.roomId === id, id);
   const tallRoom = { ...linkedRoom('playtest-tall', 0, [{ ...object('1', 'Spawn', 15), y: 15 }]),
-    width: 32, height: 36, foreground: Array.from({ length: 32 }, (_, x) => ({ x, y: 14, shape: 0, material: 'terrain', groupId: '' })) };
+    width: 32, height: 36, foreground: [
+      ...Array.from({ length: 32 }, (_, x) => ({ x, y: 14, shape: 0, material: 'terrain', groupId: '' })),
+      ...Array.from({ length: 18 }, (_, i) => ({ x: 17, y: 15 + i, shape: 0, material: 'traversal-ladder', groupId: '' }))
+    ] };
   try {
-    await load(twoRooms); await page.reload();
+    await load(portalWorld); await page.reload();
     await room.click(); await play.click(); await shownRoom(first);
+    const showsDistantRoom = selector => {
+      const canvas = document.querySelector(selector);
+      const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      for (let i = 0; i < data.length; i += 4) if (data[i] === 153 && data[i + 1] === 0 && data[i + 2] === 153) return true;
+      return false;
+    };
+    await page.keyboard.press('m');
+    const overview = page.getByRole('dialog', { name: 'Full minimap' });
+    await overview.waitFor({ state: 'visible' });
+    await page.waitForFunction(showsDistantRoom, '#play-world-minimap');
+    assert.equal(await page.evaluate(showsDistantRoom, '#play-minimap'), false);
+    const pausedFrame = await game.evaluate(c => c.toDataURL());
+    await page.keyboard.down('ArrowRight'); await page.waitForTimeout(240); await page.keyboard.up('ArrowRight');
+    assert.equal(await game.evaluate(c => c.toDataURL()), pausedFrame);
+    await page.keyboard.press('Escape'); await overview.waitFor({ state: 'hidden' });
+    assert.equal(await stop.isVisible(), true);
+    await page.waitForFunction(() => document.activeElement === document.getElementById('game-screen-canvas'));
     await page.keyboard.down('ArrowRight'); await shownRoom(second);
     await page.waitForTimeout(560); await page.keyboard.up('ArrowRight');
     await page.keyboard.down('ArrowLeft'); await shownRoom(first); await page.keyboard.up('ArrowLeft');
     await page.keyboard.press('Enter'); await shownRoom(second);
-    assert.deepEqual((await state()).document, twoRooms);
+    assert.deepEqual((await state()).document, portalWorld);
 
     await load({ ...original, rooms: [tallRoom] }); await page.reload();
     await page.evaluate(async () => {
       const { MapCanvas } = await import('/map-canvas.js');
       const render = MapCanvas.prototype.renderGamePreview;
       window.playCameraY = [];
+      window.playCameraX = [];
       MapCanvas.prototype.renderGamePreview = function (canvas, center, damage, room) {
-        if (room) window.playCameraY.push(center.y);
+        if (room) { window.playCameraX.push(center.x); window.playCameraY.push(center.y); }
         return render.call(this, canvas, center, damage, room);
       };
     });
@@ -179,10 +201,38 @@ try {
       await page.keyboard.up(key);
       await page.waitForFunction(center => Math.abs(window.playCameraY.at(-1) - center) <= 1 / 16, baseY);
     }
+
+    await page.keyboard.down('ArrowRight');
+    await page.waitForFunction(() => window.playCameraX.at(-1) >= 16.5);
+    await page.keyboard.up('ArrowRight');
+    await page.evaluate(() => { window.playCameraX = window.playCameraX.slice(-1); window.playCameraY = window.playCameraY.slice(-1); });
+    await page.keyboard.down('ArrowUp');
+    await page.waitForFunction(center => window.playCameraY.at(-1) - center > 4, baseY);
+    await page.keyboard.up('ArrowUp');
+    const climb = await page.evaluate(() => [window.playCameraX, window.playCameraY]);
+    for (const axis of climb)
+      assert.ok(axis.every((position, index) => index === 0 || Math.abs(position - axis[index - 1]) <= .65), 'The camera should ease into the climb.');
+
+    const highRoom = { ...tallRoom, foreground: tallRoom.foreground.filter(cell => cell.y === 14),
+      objects: [{ ...object('1', 'Spawn', 15), y: 33 }] };
+    await load({ ...original, rooms: [highRoom] }); await page.reload();
+    await page.evaluate(() => {
+      const draw = CanvasRenderingContext2D.prototype.drawImage;
+      window.fallFrames = [];
+      CanvasRenderingContext2D.prototype.drawImage = function (image, ...args) {
+        if (this.canvas.id === 'game-screen-canvas' && image instanceof HTMLImageElement && image.src.endsWith('/sample-man.png'))
+          window.fallFrames.push([args[0] / 48, args[1] / 48]);
+        return draw.call(this, image, ...args);
+      };
+    });
+    await room.click(); await play.click(); await shownRoom(highRoom.id);
+    await page.waitForTimeout(530);
+    const frames = await page.evaluate(() => window.fallFrames.slice(-6));
+    assert.ok(frames.length === 6 && frames.every(([column, row]) => column === 2 && row === 4), 'Long falls should hold an airborne frame.');
   } finally { await load(original); }
 
   assert.deepEqual(errors, []);
-  console.log('Stop control, live minimap, camera steadiness and look controls, portal traversal and checkpoints passed.');
+  console.log('Local and full minimaps, map pause, camera and falling animation, portal traversal and checkpoints passed.');
 } finally {
   await browser.close();
   if (installedOverride) {

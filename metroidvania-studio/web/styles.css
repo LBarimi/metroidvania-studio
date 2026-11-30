@@ -942,6 +942,10 @@ dialog::backdrop { background: #050505b8; }
   opacity: .92;
   pointer-events: none;
 }
+#play-world-map { width: min(960px, calc(100vw - 32px)); }
+#play-world-map .dialog-body { max-height: none; padding: 0; }
+#play-world-map .dialog-footer, #play-world-map .modal-error:empty { display: none; }
+#play-world-minimap { display: block; width: 100%; height: min(66dvh, 620px); }
 .game-mode + .statusbar #status-coordinates, .game-mode + .statusbar #status-layer,
 .game-mode + .statusbar #status-room-sizes { display: none; }
 .canvas-overlays:has(.game-preview.maximized:not([hidden])) { inset: 0; }

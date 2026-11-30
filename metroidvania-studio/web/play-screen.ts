@@ -42,6 +42,7 @@ export class PlayScreen {
   private mode: PlayView = 'paused';
   private frame = 0;
   private previous = 0;
+  private mapOpen = false;
   private jump = false;
   private lastActor = '';
   private readonly map: MapCanvas;
@@ -62,6 +63,7 @@ export class PlayScreen {
   }
 
   get active(): boolean { return this.session !== null; }
+  get roomId(): string | undefined { return this.session?.room.id; }
   get position(): Point | undefined { return this.session?.worldPosition; }
 
   async start(state: State, room: Room): Promise<boolean> {
@@ -116,8 +118,16 @@ export class PlayScreen {
   release(key: string): void { this.keys.delete(key); }
   releaseKeys(): void { this.keys.clear(); this.jump = false; }
 
+  setMapOpen(open: boolean): void {
+    if (this.mapOpen === open) return;
+    this.mapOpen = open;
+    this.releaseKeys();
+    if (open) this.cancelFrame();
+    else this.schedule();
+  }
+
   stop(): void {
-    this.session = null; this.releaseKeys(); this.cancelFrame();
+    this.session = null; this.mapOpen = false; this.releaseKeys(); this.cancelFrame();
     this.updateMinimap();
     this.map.requestDraw(); this.changed(); this.drawGame();
   }
@@ -150,7 +160,7 @@ export class PlayScreen {
   }
 
   private schedule(): void {
-    if (!this.session || this.mode === 'paused' || this.frame) return;
+    if (!this.session || this.mode === 'paused' || this.mapOpen || this.frame) return;
     this.frame = requestAnimationFrame(now => {
       this.frame = 0;
       const session = this.session; if (!session) return;
@@ -231,7 +241,7 @@ export class PlayScreen {
       const room = this.session.room;
       if (this.canvas.dataset.roomId !== room.id) {
         this.canvas.dataset.roomId = room.id;
-        this.minimap.highlightRoom(room.id);
+        this.minimap.highlightRoom(room.id, true);
       }
       this.map.renderGamePreview(this.canvas, this.camera.center, undefined, room);
     } else {
