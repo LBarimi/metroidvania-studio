@@ -4,7 +4,7 @@ Metroidvania Studio is a free, open-source 2D level editor for metroidvania game
 
 [Get started](#get-started) · [Website](https://lbarimi.github.io/metroidvania-studio/) · [Documentation](https://lbarimi.github.io/metroidvania-studio/guides.html) · [Release notes](CHANGELOG.md)
 
-**Source version 1.3.6** adds in-editor playtesting. Generate a world with editable terrain, ladders, drop-through platforms and linked portals, then play it from any selected room. [Download the 1.3.5 release](https://github.com/LBarimi/metroidvania-studio/releases/tag/v1.3.5), [install the CLI and MCP server from npm](https://www.npmjs.com/package/metroidvania-studio), or [build from source](#build-from-source).
+**Metroidvania Studio 1.3.6** adds in-editor playtesting. Generate a world with editable terrain, ladders, drop-through platforms and linked portals, then play it from any selected room. [Download the editor](https://github.com/LBarimi/metroidvania-studio/releases/latest), [install the CLI and MCP server from npm](https://www.npmjs.com/package/metroidvania-studio), or [build from source](#build-from-source).
 
 **Automate your workflow:** [Lua scripts](docs/scripting/quick-start.md), a [headless CLI](docs/cli/quick-start.md), and a [local MCP server for AI agents](docs/mcp/setup.md).
 
@@ -138,7 +138,7 @@ Recreate the layout with the headless CLI or MCP by applying the [102-room minim
 
 The npm CLI and MCP server require **Node.js 24+** and the **.NET 10 runtime**. To install the published version, run `npm install --global metroidvania-studio`.
 
-The **1.3.5** release ZIPs include a [CLI launcher](docs/cli/release-downloads.md) with `generate` and `editor`. To install the same CLI through npm from this source checkout, run these commands from the repository root with npm and the [.NET 10 SDK](#build-from-source).
+The release ZIPs include a [CLI launcher](docs/cli/release-downloads.md) with `generate` and `editor`. To install the same CLI through npm from this source checkout, run these commands from the repository root with npm and the [.NET 10 SDK](#build-from-source).
 
 ```sh
 npm run pack:local

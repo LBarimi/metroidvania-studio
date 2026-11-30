@@ -10,7 +10,7 @@ Room title handles and resize handles work on every layer. Locked rooms remain p
 
 Spawn, Respawn point, Portal and Invisible wall all paint one object per 16-pixel tile cell along the cursor path. Occupied cells on the same object layer are skipped, including hidden or locked groups. Each cell keeps its own unique ID; one Undo reverses the entire stroke. Painting stays inside the starting room. Existing larger regions remain intact. Invisible walls are translucent blue in the editor and hidden in Game Preview.
 
-Procedural tilemap generation stores the matching entrance's object ID in each portal's `targetPortalId` property. The [game screen](game-preview.md#play-a-room) uses reciprocal links to move between rooms. For portals without a stored link, it pairs matching openings on opposite sides of a shared room edge during play. This applies to older generated maps and portals painted by hand.
+Procedural tilemap generation stores the matching entrance's object ID in each portal's `targetPortalId` property. **Game screen** uses reciprocal links to move between rooms. For portals without a stored link, it pairs matching openings on opposite sides of a shared room edge during play. This applies to older generated maps and portals painted by hand.
 
 Engine imports preserve each region's ID, definition, bounds and description. Games that use an engine import implement their own room transitions. Portal detection is independent of numbered trigger events. Old portal event properties remain in imported data for compatibility.
 

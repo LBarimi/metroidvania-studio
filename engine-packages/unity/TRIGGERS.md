@@ -1,6 +1,6 @@
 # Objects and trigger events
 
-The Objects palette contains **Spawn**, **Portal**, **Invisible wall**, **Path**, and **Respawn point**. Portals are magenta room-transition regions: choose Portal in the Objects palette, then click for one tile or drag to paint a path. Use the Triggers layer to draw a rectangular event region. Previously placed legacy objects stay in existing maps.
+Select the **Entities** layer to see **Spawn**, **Portal**, **Invisible wall**, **Path**, and **Respawn point** in the palette. To place a magenta room-transition region, choose **Portal** and click for one tile or drag to paint a path. Use the **Triggers** layer to draw a rectangular event region. Previously placed legacy objects stay in existing maps.
 
 Every placed object, trigger, and decal has a unique ID. IDs are hidden in the inspector and retained in JSON exports. Newly generated IDs contain only decimal digits (up to 16 digits), stored as strings for compatibility. Existing IDs and explicitly supplied script IDs remain unchanged. Copying an object or a room assigns new IDs to the copies. Moving, resizing, saving and reopening keep the original IDs.
 
@@ -10,7 +10,9 @@ Room title handles and resize handles work on every layer. Locked rooms remain p
 
 Spawn, Respawn point, Portal and Invisible wall all paint one object per 16-pixel tile cell along the cursor path. Occupied cells on the same object layer are skipped, including hidden or locked groups. Each cell keeps its own unique ID; one Undo reverses the entire stroke. Painting stays inside the starting room. Existing larger regions remain intact. Invisible walls are translucent blue in the editor and hidden in Game Preview.
 
-Engine imports preserve each region's ID, definition, bounds and description. Portal detection is independent of numbered trigger events; no room transition or collision callback is installed automatically. Old portal event properties remain in imported data for compatibility but are ignored.
+Procedural tilemap generation stores the matching entrance's object ID in each portal's `targetPortalId` property. **Game screen** uses reciprocal links to move between rooms. For portals without a stored link, it pairs matching openings on opposite sides of a shared room edge during play. This applies to older generated maps and portals painted by hand.
+
+Engine imports preserve each region's ID, definition, bounds and description. Games that use an engine import implement their own room transitions. Portal detection is independent of numbered trigger events. Old portal event properties remain in imported data for compatibility.
 
 | Engine | Portal | Invisible wall |
 | --- | --- | --- |
@@ -28,7 +30,7 @@ In SDL, use these polygons in your game's collision handling. In every engine, t
 3. Once is checked for new triggers. Uncheck it to allow repeated event requests within a manager session. Existing trigger settings are preserved.
 4. Enter a Description and click Apply properties.
 
-Descriptions appear at the center of objects and trigger regions in the map editor. They are hidden in Game Preview. Portals have a description, but no Event or Once setting. They never dispatch through the trigger manager, including when imported JSON contains old event properties. Your game decides what happens on portal contact.
+Descriptions appear at the center of objects and trigger regions in the map editor. They are hidden in Game Preview. Portals expose a description in the inspector and work independently of Event and Once settings, including when imported JSON contains old event properties.
 
 `None` means unassigned. Old free-text event values remain in imported maps and are shown as existing events. Select a numbered event before requesting them through a runtime manager.
 

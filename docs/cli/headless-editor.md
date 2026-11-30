@@ -1,6 +1,6 @@
 # Headless editing for local agents
 
-A local model with a shell can generate a map, edit it and deliver a project ZIP using the CLI and the .NET 10 runtime. A session runs entirely in the CLI process with stdin and stdout. It uses the same editing code, catalogs, undo history and saves as the web editor. These commands are included in the [1.3.5 release downloads](release-downloads.md). Run `help` to check an installed version and `editor-help` to read this guide from the installation.
+A local model with a shell can generate a map, edit it and deliver a project ZIP using the CLI and the .NET 10 runtime. A session runs entirely in the CLI process with stdin and stdout. It uses the same editing code, catalogs, undo history and saves as the web editor. These commands are included in the [release downloads](release-downloads.md). Run `help` to check an installed version and `editor-help` to read this guide from the installation.
 
 ## Generate a playable layout
 

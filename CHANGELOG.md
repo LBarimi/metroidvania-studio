@@ -1,11 +1,14 @@
 # Changes
 
-## 1.3.6 (unreleased)
+## 1.3.6
 
 - Start a playtest from a selected room in **Map editor** or **Edit minimap**. Walk, run, jump and climb with Sample Man, cross linked portals, and return to the last checkpoint with **Enter**.
 - Follow your position on the **Game screen** minimap, open the full map with **M**, or switch back to **Map editor** to keep playing. The playtest camera centers rooms that fit inside the frame.
 - Use **View minimap** to browse the world and double-click any room to focus it in **Map editor**.
 - Generated tilemaps include linked portals, a start point and checkpoints. Older maps with matching portal openings also support traversal.
+- Generate more varied routes and terrain. Enable **Generate slopes** to add walkable inclines to new maps or selected rooms.
+- Regenerate tiles in selected rooms while preserving their entrances. Set or randomize the seed and ladder count, and use the reroll button to try a new seed.
+- Recover Windows launcher sessions when Windows has reused the server process ID.
 
 ## 1.3.5
 

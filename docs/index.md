@@ -8,6 +8,12 @@ Runs locally on Windows, macOS, and Linux. No game engine installation is requir
 
 Automate map creation with [Lua scripts](scripting/quick-start.md), a [headless CLI](cli/quick-start.md), and a [local MCP server for AI agents](mcp/setup.md).
 
+## Play Your World
+
+![Run down slopes, open the full minimap, and cross two more portals while playing in Map editor](assets/play-your-world.gif)
+
+[Playtest controls](game-preview.md#play-a-room)
+
 ## Design your minimap
 
 Lay out corridors and shafts one click at a time in **Edit minimap**. The recording builds a 102-room world across six regions. Switch to **Map editor** and use **Fit map** to see the same layout with every room still empty.

@@ -8,6 +8,7 @@ export const homepages = {
 };
 
 export const homeMedia = new Set([
+  'media/readme/play-your-world.gif',
   'media/readme/create-and-paint.gif',
   'media/readme/design-the-minimap.gif',
   'media/readme/generate-map-walkthrough.gif',

@@ -85,7 +85,7 @@ test('English homepage keeps search metadata and previews without language varia
   assert.equal([...source.matchAll(/rel="canonical"/g)].length, 1);
   assert.ok(source.includes(`rel="canonical" href="${siteUrl}"`));
   assert.ok(source.includes('releases/latest'));
-  assert.equal([...source.matchAll(/<figure>/g)].length, 8);
+  assert.equal([...source.matchAll(/<figure>/g)].length, 9);
   assert.ok(!source.includes('hreflang=') && !source.includes('class="language"'));
   assert.ok(!existsSync(path.join(output, 'ko')));
   assert.ok(!readFileSync(path.join(output, 'sitemap.xml'), 'utf8').includes('/ko/'));
@@ -97,6 +97,12 @@ test('English homepage keeps search metadata and previews without language varia
   assert.equal(new Set(ids).size, ids.length);
   assert.ok(ids.every(Boolean));
   const minimap = readFileSync(path.join(output, 'minimap.html'), 'utf8');
+  const gamePreview = readFileSync(path.join(output, 'game-preview.html'), 'utf8');
+  const playtest = 'play-your-world.gif';
+  const playtestImage = `src="assets/${playtest}"`;
+  assert.ok(source.includes('id="play-your-world"') && source.includes(playtestImage));
+  assert.ok(source.indexOf(playtestImage) < source.indexOf('src="assets/design-the-minimap.gif"'));
+  assert.ok(gamePreview.includes(playtestImage));
   assert.ok(source.includes('src="assets/design-the-minimap.gif"'));
   assert.ok(minimap.includes('src="assets/design-the-minimap.gif"'));
   const generationGifs = [64, 128, 512, 1024].map(count => `generate-minimap-${count}.gif`);
@@ -112,7 +118,7 @@ test('English homepage keeps search metadata and previews without language varia
     assert.ok(html.slice(0, gallery.index).split('<figure>').at(-1).includes(`src="assets/${walkthrough}"`));
     assert.deepEqual([...gallery[1].matchAll(/src="assets\/([^"]+)"/g)].map(match => match[1]), generationGifs);
   }
-  for (const name of ['create-and-paint.gif', 'design-the-minimap.gif', mapWalkthrough, walkthrough, ...generationGifs]) {
+  for (const name of [playtest, 'create-and-paint.gif', 'design-the-minimap.gif', mapWalkthrough, walkthrough, ...generationGifs]) {
     assert.deepEqual(readFileSync(path.join(output, 'assets', name)), readFileSync(path.join(root, 'media/readme', name)));
   }
   const offline = mkdtempSync(path.join(local, 'offline-home-'));
