@@ -54,6 +54,23 @@ test('ladder motion and drop-through platforms use the traversal tiles', () => {
   assert.ok(a.position.y < 4);
 });
 
+test('side input keeps the ladder grip and makes Space jump off in that direction', () => {
+  const ladderRoom = room(Array.from({ length: 8 }, (_, y) => cell(6, y + 1, 'traversal-ladder')));
+  ladderRoom.objects = [marker('start', 'Spawn', 6, 1)];
+  for (const horizontal of [-1, 1]) {
+    const session = new PlaySession(ladderRoom, () => true);
+    advance(session, 90, { vertical: 1 });
+    const rest = { ...session.position };
+    advance(session, 60, { horizontal });
+    assert.deepEqual(session.position, rest);
+    assert.equal(session.motion, 'climb');
+    advance(session, 10, { horizontal, vertical: 1, jump: true });
+    assert.equal(session.motion, 'jump-up');
+    assert.ok((session.position.x - rest.x) * horizontal > .3);
+    assert.ok(session.position.y > rest.y);
+  }
+});
+
 test('manual restart returns to the start before any checkpoint', () => {
   const a = new PlaySession(room(), () => true);
   const spawn = a.worldPosition;

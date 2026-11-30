@@ -43,6 +43,7 @@ export class PlaySession {
   private velocity = 0;
   private grounded = false;
   private climbing = false;
+  private detachedRung: number | undefined;
   private drop = 0;
   private barriers: Room['objects'] = [];
   private portals: Room['objects'] = [];
@@ -112,6 +113,7 @@ export class PlaySession {
   }
 
   get worldPosition(): Point { return { x: this.position.x + this.room.x, y: this.position.y + this.room.y }; }
+  get onGround(): boolean { return this.grounded && !this.climbing; }
   get checkpoints(): readonly MapObject[] { return this.roomCheckpoints; }
   get checkpointId(): string | undefined { return this.checkpoint?.objectId; }
 
@@ -136,7 +138,7 @@ export class PlaySession {
 
   private placeAt(point: Point): void {
     this.position = point;
-    this.velocity = this.drop = 0; this.climbing = false;
+    this.velocity = this.drop = 0; this.climbing = false; this.detachedRung = undefined;
     this.grounded = this.supported(this.position); this.motion = 'idle'; this.motionTime = 0;
   }
 
@@ -146,21 +148,22 @@ export class PlaySession {
     if (horizontal) this.facing = horizontal < 0 ? -1 : 1;
     const rung = this.rungAt(this.position);
     const jumpedFromLadder = jump && this.climbing;
+    if (!vertical || rung?.x !== this.detachedRung) this.detachedRung = undefined;
+    if (jumpedFromLadder && vertical) this.detachedRung = rung?.x;
     if (!rung || jump) this.climbing = false;
-    else if (vertical) {
+    else if (vertical && rung.x !== this.detachedRung) {
       const aligned = { ...this.position, x: rung.x + .5 };
       if (!this.solidAt(aligned)) { this.climbing = true; this.position.x = aligned.x; }
     }
-    if (this.climbing && !horizontal) {
+    if (this.climbing) {
       this.velocity = 0; this.grounded = false;
       this.moveY(vertical * 3.4 * dt, true);
       this.setMotion('climb', vertical ? dt * 3 : 0);
-      this.checkPassages(input);
+      this.checkPassages(0, vertical);
       return;
     }
-    this.climbing = false;
     if (jump && (this.grounded || jumpedFromLadder)) {
-      if (vertical < 0 && this.onPlatform()) { this.drop = .24; this.velocity = -3; }
+      if (!jumpedFromLadder && vertical < 0 && this.onPlatform()) { this.drop = .24; this.velocity = -3; }
       else this.velocity = 12;
       this.grounded = false;
     }
@@ -171,10 +174,10 @@ export class PlaySession {
     this.moveY(this.velocity * dt);
     this.setMotion(!this.grounded ? this.velocity > 0 ? 'jump-up' : 'jump-down'
       : Math.abs(this.position.x - beforeX) > epsilon ? run ? 'run' : 'walk' : 'idle', dt);
-    this.checkPassages(input);
+    this.checkPassages(horizontal, vertical);
   }
 
-  private checkPassages({ horizontal, vertical }: PlayInput): void {
+  private checkPassages(horizontal: number, vertical: number): void {
     for (const marker of this.roomCheckpoints) {
       if (this.overlaps(marker, this.position) && this.markerPosition(marker)) {
         if (this.checkpointId !== marker.id) this.checkpoint = { roomId: this.room.id, objectId: marker.id };

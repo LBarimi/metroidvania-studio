@@ -16,12 +16,17 @@ const clips: Record<PlayMotion, { row: number; ms: number[]; loop?: boolean }> =
 };
 
 const movement = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Shift', ' ']);
+const lookDelay = .35;
 type PlayView = 'map' | 'game' | 'paused';
 
 export class PlayScreen {
   readonly element = document.createElement('div');
   readonly canvas = document.createElement('canvas');
   private readonly camera = new GameCamera();
+  private cameraY: number | undefined;
+  private anchorY = 0;
+  private lookDirection = 0;
+  private lookTime = 0;
   private readonly image = new Image();
   private readonly imageReady: Promise<boolean>;
   private readonly resize: ResizeObserver;
@@ -57,7 +62,7 @@ export class PlayScreen {
     if (!await this.imageReady) return false;
     this.instance = state.instanceId; this.revision = state.documentRevision;
     this.session = new PlaySession(room, this.groupVisibility(state), state.document.rooms);
-    this.releaseKeys(); this.lastActor = '';
+    this.releaseKeys(); this.lastActor = ''; this.cameraY = undefined;
     this.follow(); this.map.requestDraw(); this.changed(); this.schedule();
     return true;
   }
@@ -75,11 +80,11 @@ export class PlayScreen {
   }
 
   setView(mode: PlayView): void {
-    if (this.mode !== mode) { this.mode = mode; this.releaseKeys(); this.previous = 0; }
+    if (this.mode !== mode) { this.mode = mode; this.releaseKeys(); this.previous = 0; this.cameraY = undefined; }
     this.element.hidden = mode !== 'game';
     if (mode === 'paused') { cancelAnimationFrame(this.frame); this.frame = 0; }
     else this.schedule();
-    if (mode === 'game') { this.layout(); this.drawGame(); }
+    if (mode === 'game') { this.layout(); this.follow(); this.drawGame(); }
   }
 
   press(event: KeyboardEvent): boolean {
@@ -92,7 +97,7 @@ export class PlayScreen {
     if (event.key === 'Enter') {
       if (!event.repeat) {
         this.session.respawn();
-        this.lastActor = '';
+        this.lastActor = ''; this.cameraY = undefined;
       }
       return true;
     }
@@ -139,7 +144,7 @@ export class PlayScreen {
       if (steps) this.jump = false;
       const point = session.worldPosition;
       const actor = `${session.room.id}:${point.x}:${point.y}:${session.facing}:${session.motion}:${this.clipFrame(session.motion, session.motionTime)}`;
-      if (this.mode === 'game') { this.follow(); this.drawGame(); }
+      if (this.mode === 'game') { this.follow(elapsed, session.onGround && !horizontal ? vertical : 0); this.drawGame(); }
       else if (actor !== this.lastActor) {
         if (horizontal || vertical || session.motion === 'jump-up' || !this.lastActor.startsWith(session.room.id + ':'))
           this.map.keepPlayerInView(point);
@@ -149,13 +154,35 @@ export class PlayScreen {
     });
   }
 
-  private follow(): void {
+  private follow(elapsed = 0, look?: number): void {
     const session = this.session, profile = this.map.cameraProfile;
     if (!session || !profile) return;
     const room = session.room;
-    this.camera.sync(room.visible ? room : { ...room, visible: true }, profile, this.instance);
+    const newBounds = this.camera.sync(room.visible ? room : { ...room, visible: true }, profile, this.instance);
     const point = session.worldPosition;
-    this.camera.move({ x: point.x, y: point.y + .9 });
+    const actorY = point.y + .9;
+    const halfFrame = profile.referenceHeight / 32;
+    const bottom = room.y + halfFrame, top = Math.max(bottom, room.y + room.height - halfFrame);
+    const clampY = (y: number) => Math.max(bottom, Math.min(top, y));
+    if (newBounds || this.cameraY === undefined) {
+      this.anchorY = actorY; this.cameraY = clampY(actorY);
+      this.lookDirection = 0; this.lookTime = 0;
+    }
+    if (session.onGround) this.anchorY = actorY;
+    else {
+      // A normal jump stays in the middle of the frame without shifting the scenery.
+      const margin = halfFrame / 2;
+      this.anchorY = Math.max(actorY - margin, Math.min(actorY + margin, this.anchorY));
+    }
+    if (look !== undefined) {
+      if (look !== this.lookDirection) { this.lookDirection = look; this.lookTime = 0; }
+      if (look) this.lookTime += elapsed;
+    }
+    const offset = this.lookTime >= lookDelay ? this.lookDirection * halfFrame * .55 : 0;
+    const target = clampY(clampY(this.anchorY) + offset);
+    // Keep the interpolated position in world units and snap only the rendered camera.
+    this.cameraY += (target - this.cameraY) * (1 - Math.exp(-elapsed * 12));
+    this.camera.move({ x: point.x, y: this.cameraY });
   }
 
   private layout(): void {
