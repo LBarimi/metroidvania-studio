@@ -71,6 +71,38 @@ test('side input keeps the ladder grip and makes Space jump off in that directio
   }
 });
 
+test('descending onto a solid or one-way platform releases the ladder', () => {
+  for (const floor of ['terrain', 'traversal-floor']) {
+    const terrain = room(Array.from({ length: 9 }, (_, row) => cell(6, row + 1, row === 3 ? floor : 'traversal-ladder')));
+    terrain.objects = [marker('start', 'Spawn', 6, 8)];
+    const a = new PlaySession(terrain, () => true);
+    advance(a, 145, { vertical: -1 });
+    assert.ok(a.onGround && !a.onLadder);
+    assert.ok(Math.abs(a.position.y - 5) < .00001);
+    assert.equal(a.motion, 'idle');
+    if (floor === 'traversal-floor') {
+      advance(a, 20, { vertical: -1, jump: true });
+      assert.ok(a.position.y < 4.5);
+      assert.equal(a.motion, 'jump-down');
+    } else {
+      advance(a, 8, { horizontal: 1 });
+      assert.ok(a.position.x > 6.8);
+      assert.equal(a.motion, 'walk');
+    }
+  }
+});
+
+test('an airborne spawn holds its fall motion until landing', () => {
+  const terrain = { ...room(), height: 36, objects: [marker('start', 'Spawn', 8, 32)] };
+  const a = new PlaySession(terrain, () => true);
+  assert.equal(a.motion, 'jump-down');
+  advance(a, 90);
+  assert.equal(a.motion, 'jump-down');
+  assert.ok(a.motionTime > .7);
+  advance(a, 160);
+  assert.equal(a.motion, 'idle');
+});
+
 test('manual restart returns to the start before any checkpoint', () => {
   const a = new PlaySession(room(), () => true);
   const spawn = a.worldPosition;

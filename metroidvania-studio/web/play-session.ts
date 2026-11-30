@@ -56,7 +56,7 @@ export class PlaySession {
     this.indexWorld(rooms);
     this.loadRoom(room);
     this.position = this.findSpawn();
-    this.grounded = this.supported(this.position);
+    this.placeAt(this.position);
   }
 
   sync(rooms: readonly Room[], visible: (id: string) => boolean): boolean {
@@ -114,6 +114,8 @@ export class PlaySession {
 
   get worldPosition(): Point { return { x: this.position.x + this.room.x, y: this.position.y + this.room.y }; }
   get onGround(): boolean { return this.grounded && !this.climbing; }
+  get onLadder(): boolean { return this.climbing; }
+  get fallSpeed(): number { return Math.max(0, -this.velocity); }
   get checkpoints(): readonly MapObject[] { return this.roomCheckpoints; }
   get checkpointId(): string | undefined { return this.checkpoint?.objectId; }
 
@@ -139,7 +141,9 @@ export class PlaySession {
   private placeAt(point: Point): void {
     this.position = point;
     this.velocity = this.drop = 0; this.climbing = false; this.detachedRung = undefined;
-    this.grounded = this.supported(this.position); this.motion = 'idle'; this.motionTime = 0;
+    this.grounded = this.supported(this.position);
+    this.motion = this.grounded ? 'idle' : 'jump-down';
+    this.motionTime = 0;
   }
 
   step(dt: number, input: PlayInput): void {
@@ -156,9 +160,13 @@ export class PlaySession {
       if (!this.solidAt(aligned)) { this.climbing = true; this.position.x = aligned.x; }
     }
     if (this.climbing) {
-      this.velocity = 0; this.grounded = false;
-      this.moveY(vertical * 3.4 * dt, true);
-      this.setMotion('climb', vertical ? dt * 3 : 0);
+      this.velocity = this.drop = 0; this.grounded = false;
+      this.moveY(vertical * 3.4 * dt);
+      if (this.grounded) {
+        this.climbing = false;
+        this.detachedRung = rung?.x;
+        this.setMotion('idle');
+      } else this.setMotion('climb', vertical ? dt * 3 : 0);
       this.checkPassages(0, vertical);
       return;
     }
@@ -229,12 +237,12 @@ export class PlaySession {
     this.position.x += (x - this.position.x) * this.freeDistance(this.position, x - this.position.x, 0);
   }
 
-  private moveY(dy: number, ignorePlatforms = false): void {
+  private moveY(dy: number): void {
     if (!dy) return;
     const { x, y } = this.position;
     const ceiling = Math.max(0, this.room.height - height);
     let next = clamp(y + dy, 0, ceiling);
-    if (!ignorePlatforms && !this.drop && dy < 0) {
+    if (!this.drop && dy < 0) {
       for (const cell of this.cells(x, next - 1, y)) {
         const top = cell.y + 1;
         if (cell.material === platform && y >= top - epsilon && next <= top) next = Math.max(next, top);

@@ -12,12 +12,14 @@ const clips: Record<PlayMotion, { row: number; ms: number[]; loop?: boolean }> =
   run: { row: 1, ms: [100, 90, 80, 90, 100, 90, 80, 90], loop: true },
   climb: { row: 2, ms: [80, 70, 60, 70, 70, 90, 80, 70, 60, 70, 70, 90], loop: true },
   'jump-up': { row: 3, ms: [60, 70, 65, 65, 80] },
-  'jump-down': { row: 4, ms: [75, 70, 70, 65, 60] },
+  // The final two frames of this row bring the feet together for landing.
+  'jump-down': { row: 4, ms: [75, 70, 70] },
   walk: { row: 7, ms: Array(8).fill(110), loop: true }
 };
 
 const movement = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Shift', ' ']);
 const lookDelay = .35;
+const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
 type PlayView = 'map' | 'game' | 'paused';
 
 export class PlayScreen {
@@ -26,7 +28,7 @@ export class PlayScreen {
   readonly minimapCanvas = document.createElement('canvas');
   private readonly minimap = new MiniMap(this.minimapCanvas);
   private readonly camera = new GameCamera();
-  private cameraY: number | undefined;
+  private cameraPosition: Point | undefined;
   private anchorY = 0;
   private lookDirection = 0;
   private lookTime = 0;
@@ -67,7 +69,7 @@ export class PlayScreen {
     this.instance = state.instanceId; this.revision = state.documentRevision;
     this.session = new PlaySession(room, this.groupVisibility(state), state.document.rooms);
     this.minimap.setState(state);
-    this.releaseKeys(); this.lastActor = ''; this.cameraY = undefined;
+    this.releaseKeys(); this.lastActor = ''; this.cameraPosition = undefined;
     this.follow(); this.map.requestDraw(); this.changed(); this.schedule();
     return true;
   }
@@ -86,10 +88,10 @@ export class PlayScreen {
   }
 
   setView(mode: PlayView): void {
-    if (this.mode !== mode) { this.mode = mode; this.releaseKeys(); this.previous = 0; this.cameraY = undefined; }
+    if (this.mode !== mode) { this.mode = mode; this.releaseKeys(); this.previous = 0; this.cameraPosition = undefined; }
     this.element.hidden = mode !== 'game';
     this.updateMinimap();
-    if (mode === 'paused') { cancelAnimationFrame(this.frame); this.frame = 0; }
+    if (mode === 'paused') this.cancelFrame();
     else this.schedule();
     if (mode === 'game') { this.layout(); this.follow(); this.drawGame(); }
   }
@@ -104,7 +106,7 @@ export class PlayScreen {
     if (event.key === 'Enter') {
       if (!event.repeat) {
         this.session.respawn();
-        this.lastActor = ''; this.cameraY = undefined;
+        this.lastActor = ''; this.cameraPosition = undefined;
       }
       return true;
     }
@@ -115,13 +117,16 @@ export class PlayScreen {
   releaseKeys(): void { this.keys.clear(); this.jump = false; }
 
   stop(): void {
-    this.session = null; this.releaseKeys(); this.previous = 0;
-    cancelAnimationFrame(this.frame); this.frame = 0;
+    this.session = null; this.releaseKeys(); this.cancelFrame();
     this.updateMinimap();
     this.map.requestDraw(); this.changed(); this.drawGame();
   }
 
   dispose(): void { this.stop(); this.resize.disconnect(); this.minimap.dispose(); this.map.drawPlayer = null; }
+
+  private cancelFrame(): void {
+    cancelAnimationFrame(this.frame); this.frame = 0; this.previous = 0;
+  }
 
   private updateMinimap(): void {
     const visible = this.mode === 'game' && this.active;
@@ -175,28 +180,35 @@ export class PlayScreen {
     const newBounds = this.camera.sync(room.visible ? room : { ...room, visible: true }, profile, this.instance);
     const point = session.worldPosition;
     const actorY = point.y + .9;
-    const halfFrame = profile.referenceHeight / 32;
-    const bottom = room.y + halfFrame, top = Math.max(bottom, room.y + room.height - halfFrame);
-    const clampY = (y: number) => Math.max(bottom, Math.min(top, y));
-    if (newBounds || this.cameraY === undefined) {
-      this.anchorY = actorY; this.cameraY = clampY(actorY);
+    const halfWidth = profile.referenceWidth / 32, halfHeight = profile.referenceHeight / 32;
+    const left = room.x + halfWidth, right = Math.max(left, room.x + room.width - halfWidth);
+    const bottom = room.y + halfHeight, top = Math.max(bottom, room.y + room.height - halfHeight);
+    const targetX = clamp(point.x, left, right);
+    if (newBounds || !this.cameraPosition) {
+      this.anchorY = actorY;
+      this.cameraPosition = { x: targetX, y: clamp(actorY, bottom, top) };
       this.lookDirection = 0; this.lookTime = 0;
     }
-    if (session.onGround) this.anchorY = actorY;
+    if (session.onGround || session.onLadder) this.anchorY = actorY;
     else {
-      // A normal jump stays in the middle of the frame without shifting the scenery.
-      const margin = halfFrame / 2;
-      this.anchorY = Math.max(actorY - margin, Math.min(actorY + margin, this.anchorY));
+      // Keep short jumps framed. A long drop narrows the gap so the player stays visible.
+      const margin = halfHeight / 2 * (1 - clamp((session.fallSpeed - 13) / 16, 0, 1));
+      this.anchorY = clamp(this.anchorY, actorY - margin, actorY + margin);
     }
     if (look !== undefined) {
       if (look !== this.lookDirection) { this.lookDirection = look; this.lookTime = 0; }
       if (look) this.lookTime += elapsed;
     }
-    const offset = this.lookTime >= lookDelay ? this.lookDirection * halfFrame * .55 : 0;
-    const target = clampY(clampY(this.anchorY) + offset);
-    // Keep the interpolated position in world units and snap only the rendered camera.
-    this.cameraY += (target - this.cameraY) * (1 - Math.exp(-elapsed * 12));
-    this.camera.move({ x: point.x, y: this.cameraY });
+    const offset = this.lookTime >= lookDelay ? this.lookDirection * halfHeight * .55 : 0;
+    const targetY = clamp(clamp(this.anchorY, bottom, top) + offset, bottom, top);
+    const blend = 1 - Math.exp(-elapsed * 9);
+    const approach = (current: number, target: number, speed: number) =>
+      current + clamp((target - current) * blend, -speed * elapsed, speed * elapsed);
+    this.cameraPosition = {
+      x: approach(this.cameraPosition.x, targetX, 12),
+      y: approach(this.cameraPosition.y, targetY, Math.max(10, session.fallSpeed * 1.15))
+    };
+    this.camera.move(this.cameraPosition);
   }
 
   private layout(): void {
