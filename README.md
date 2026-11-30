@@ -4,7 +4,7 @@ Metroidvania Studio is a free, open-source 2D level editor for metroidvania game
 
 [Get started](#get-started) · [Website](https://lbarimi.github.io/metroidvania-studio/) · [Documentation](https://lbarimi.github.io/metroidvania-studio/guides.html) · [Release notes](CHANGELOG.md)
 
-**Metroidvania Studio 1.3.5** generates connected rooms with editable terrain, ladders, drop-through platforms and portals. Choose a seed, region colors and difficulty in either map editor. [Download the editor](https://github.com/LBarimi/metroidvania-studio/releases/tag/v1.3.5), [install the CLI and MCP server from npm](https://www.npmjs.com/package/metroidvania-studio), or [build from source](#build-from-source).
+**Source version 1.3.6** adds in-editor playtesting. Generate a world with editable terrain, ladders, drop-through platforms and linked portals, then play it from any selected room. [Download the 1.3.5 release](https://github.com/LBarimi/metroidvania-studio/releases/tag/v1.3.5), [install the CLI and MCP server from npm](https://www.npmjs.com/package/metroidvania-studio), or [build from source](#build-from-source).
 
 **Automate your workflow:** [Lua scripts](docs/scripting/quick-start.md), a [headless CLI](docs/cli/quick-start.md), and a [local MCP server for AI agents](docs/mcp/setup.md).
 
@@ -142,7 +142,7 @@ The **1.3.5** release ZIPs include a [CLI launcher](docs/cli/release-downloads.m
 
 ```sh
 npm run pack:local
-npm install --global ./builds/npm/metroidvania-studio-1.3.5.tgz
+npm install --global ./builds/npm/metroidvania-studio-1.3.6.tgz
 metroidvania-studio version
 metroidvania-studio capabilities
 ```

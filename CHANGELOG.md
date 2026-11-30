@@ -1,5 +1,12 @@
 # Changes
 
+## 1.3.6 (unreleased)
+
+- Start a playtest from a selected room in **Map editor** or **Edit minimap**. Walk, run, jump and climb with Sample Man, cross linked portals, and return to the last checkpoint with **Enter**.
+- Follow your position on the **Game screen** minimap, open the full map with **M**, or switch back to **Map editor** to keep playing. The playtest camera centers rooms that fit inside the frame.
+- Use **View minimap** to browse the world and double-click any room to focus it in **Map editor**.
+- Generated tilemaps include linked portals, a start point and checkpoints. Older maps with matching portal openings also support traversal.
+
 ## 1.3.5
 
 - Generate a seeded world from **Map editor** or **Edit minimap** and watch the rooms appear. Automatic tilemaps are enabled by default. Choose a terrain theme and difficulty, or turn tilemaps off to generate empty rooms.
