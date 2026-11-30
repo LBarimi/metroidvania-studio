@@ -155,6 +155,13 @@ try {
   try {
     await load(portalWorld); await page.reload();
     await room.click(); await play.click(); await shownRoom(first);
+    await game.evaluate(canvas => {
+      const ctx = canvas.getContext('2d');
+      const grayAt = (x, y) => ctx.getImageData(x, y, 1, 1).data[0];
+      if (grayAt(63, 80) !== 25 || grayAt(64, 80) !== 36 || grayAt(255, 80) !== 36 || grayAt(256, 80) !== 25
+        || grayAt(160, 25) !== 25 || grayAt(160, 26) !== 36 || grayAt(160, 154) !== 25)
+        throw new Error('The 12×8 room should sit in the center of the 320×180 game frame.');
+    });
     const showsDistantRoom = selector => {
       const canvas = document.querySelector(selector);
       const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
@@ -233,10 +240,30 @@ try {
     await page.waitForTimeout(530);
     const frames = await page.evaluate(() => window.fallFrames.slice(-6));
     assert.ok(frames.length === 6 && frames.every(([column, row]) => column === 2 && row === 4), 'Long falls should hold an airborne frame.');
+
+    const wideRoom = { ...linkedRoom('playtest-wide', 0, [object('1', 'Spawn', 25)]), width: 80, height: 24,
+      foreground: Array.from({ length: 80 }, (_, x) => ({ x, y: 0, shape: 0, material: 'terrain', groupId: '' })) };
+    await load({ ...original, rooms: [wideRoom] }); await page.reload();
+    await page.evaluate(() => {
+      const draw = CanvasRenderingContext2D.prototype.drawImage;
+      window.walkPixels = [];
+      CanvasRenderingContext2D.prototype.drawImage = function (image, ...args) {
+        if (this.canvas.id === 'game-screen-canvas' && image instanceof HTMLImageElement
+          && image.src.endsWith('/sample-man.png') && args[1] === 7 * 48)
+          window.walkPixels.push(this.getTransform().e);
+        return draw.call(this, image, ...args);
+      };
+    });
+    await room.click(); await play.click(); await shownRoom(wideRoom.id);
+    await page.keyboard.down('ArrowRight');
+    await page.waitForFunction(() => window.walkPixels.length >= 70);
+    await page.keyboard.up('ArrowRight');
+    const walk = await page.evaluate(() => window.walkPixels);
+    assert.ok(walk.every((x, index) => index === 0 || x >= walk[index - 1]), 'The walking sprite should not jump backwards as the camera follows.');
   } finally { await load(original); }
 
   assert.deepEqual(errors, []);
-  console.log('Local and full minimaps, map pause, camera and falling animation, portal traversal and checkpoints passed.');
+  console.log('Centered rooms, stable walking and falling, minimaps, camera controls, portals and checkpoints passed.');
 } finally {
   await browser.close();
   if (installedOverride) {

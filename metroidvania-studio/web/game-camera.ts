@@ -9,6 +9,10 @@ export class GameCamera {
   private height = 11.25;
   private position: Point = { x: 0, y: 0 };
   private snapping = true;
+  private readonly smallRoomAlignment: 'lower-left' | 'center';
+  constructor(smallRoomAlignment: 'lower-left' | 'center' = 'lower-left') {
+    this.smallRoomAlignment = smallRoomAlignment;
+  }
   get pixelPerfect(): boolean { return this.snapping; }
   setPixelPerfect(enabled: boolean): boolean {
     if (this.snapping === enabled) return false;
@@ -27,6 +31,7 @@ export class GameCamera {
       height: Math.min(frame.y + frame.height, room.y + room.height) - y };
   }
   get clipped(): boolean { return !!this.room && (this.width > this.room.width || this.height > this.room.height); }
+  constrain(center: Point): Point { return this.room ? this.clamp(center, false) : center; }
   sync(room: Room | undefined, camera: CameraProfile | undefined, instanceId: string): boolean {
     if (!room?.visible || !camera) {
       if (!this.room) return false;
@@ -54,14 +59,14 @@ export class GameCamera {
     const room = this.room;
     return !!room && this.move({ x: room.x + room.width / 2, y: room.y + room.height / 2 });
   }
-  private clamp(center: Point): Point {
+  private clamp(center: Point, snap = this.snapping): Point {
     const room = this.room!;
     const axis = (center: number, start: number, length: number, frame: number) => {
-      if (length <= frame) return start + frame / 2;
+      if (length <= frame) return start + (this.smallRoomAlignment === 'center' ? length : frame) / 2;
       // Snap the frame origin, rather than its center, to source pixels. This
       // also keeps odd reference resolutions aligned to the tile pixel grid.
       const rawOrigin = center - frame / 2;
-      const origin = this.snapping ? Math.round(rawOrigin * 16) / 16 : rawOrigin;
+      const origin = snap ? Math.round(rawOrigin * 16) / 16 : rawOrigin;
       return Math.max(start, Math.min(start + length - frame, origin)) + frame / 2;
     };
     return { x: axis(center.x, room.x, room.width, this.width), y: axis(center.y, room.y, room.height, this.height) };

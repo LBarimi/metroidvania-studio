@@ -27,8 +27,9 @@ export class PlayScreen {
   readonly canvas = document.createElement('canvas');
   readonly minimapCanvas = document.createElement('canvas');
   private readonly minimap = new MiniMap(this.minimapCanvas);
-  private readonly camera = new GameCamera();
+  private readonly camera = new GameCamera('center');
   private cameraPosition: Point | undefined;
+  private cameraTarget: Point | undefined;
   private anchorY = 0;
   private lookDirection = 0;
   private lookTime = 0;
@@ -191,13 +192,10 @@ export class PlayScreen {
     const newBounds = this.camera.sync(room.visible ? room : { ...room, visible: true }, profile, this.instance);
     const point = session.worldPosition;
     const actorY = point.y + .9;
-    const halfWidth = profile.referenceWidth / 32, halfHeight = profile.referenceHeight / 32;
-    const left = room.x + halfWidth, right = Math.max(left, room.x + room.width - halfWidth);
-    const bottom = room.y + halfHeight, top = Math.max(bottom, room.y + room.height - halfHeight);
-    const targetX = clamp(point.x, left, right);
-    if (newBounds || !this.cameraPosition) {
+    const halfHeight = profile.referenceHeight / 32;
+    const reset = newBounds || !this.cameraPosition;
+    if (reset) {
       this.anchorY = actorY;
-      this.cameraPosition = { x: targetX, y: clamp(actorY, bottom, top) };
       this.lookDirection = 0; this.lookTime = 0;
     }
     if (session.onGround || session.onLadder) this.anchorY = actorY;
@@ -211,14 +209,22 @@ export class PlayScreen {
       if (look) this.lookTime += elapsed;
     }
     const offset = this.lookTime >= lookDelay ? this.lookDirection * halfHeight * .55 : 0;
-    const targetY = clamp(clamp(this.anchorY, bottom, top) + offset, bottom, top);
-    const blend = 1 - Math.exp(-elapsed * 9);
-    const approach = (current: number, target: number, speed: number) =>
-      current + clamp((target - current) * blend, -speed * elapsed, speed * elapsed);
-    this.cameraPosition = {
-      x: approach(this.cameraPosition.x, targetX, 12),
-      y: approach(this.cameraPosition.y, targetY, Math.max(10, session.fallSpeed * 1.15))
-    };
+    const base = this.camera.constrain({ x: point.x, y: this.anchorY });
+    const target = offset ? this.camera.constrain({ x: base.x, y: base.y + offset }) : base;
+    const current = reset ? target : this.cameraPosition ?? target;
+    const previous = reset ? target : this.cameraTarget ?? target;
+    const rateTime = elapsed * 9;
+    const blend = -Math.expm1(-rateTime);
+    // Integrate the target's motion across the frame so changing frame times
+    // don't change the follow distance while the player walks at a steady speed.
+    const travelWeight = rateTime ? blend / rateTime - (1 - blend) : 0;
+    const approach = (from: number, to: number, last: number, speed: number) =>
+      from + clamp((to - from) * blend - (to - last) * travelWeight, -speed * elapsed, speed * elapsed);
+    this.cameraPosition = this.camera.constrain({
+      x: approach(current.x, target.x, previous.x, 12),
+      y: approach(current.y, target.y, previous.y, Math.max(10, session.fallSpeed * 1.15))
+    });
+    this.cameraTarget = target;
     this.camera.move(this.cameraPosition);
   }
 
@@ -262,12 +268,20 @@ export class PlayScreen {
 
   private drawActor(ctx: CanvasRenderingContext2D, toScreen: (point: Point) => Point, scale: number): void {
     const session = this.session; if (!session) return;
-    const point = toScreen(session.worldPosition), pixel = scale / 16;
+    const world = session.worldPosition, pixel = scale / 16;
+    const game = ctx.canvas === this.canvas;
+    const center = game ? this.cameraPosition : undefined;
+    // Quantize the moving sprite once relative to the continuous camera. The
+    // tile layer still snaps to source pixels for crisp edges.
+    const point = center ? {
+      x: this.canvas.width / 2 + (world.x - center.x) * scale,
+      y: this.canvas.height / 2 + (center.y - world.y) * scale
+    } : toScreen(world);
     const col = this.clipFrame(session.motion, session.motionTime), row = clips[session.motion].row;
     const flip = session.motion === 'climb' ? 1 : session.facing;
     const { a, d } = ctx.getTransform();
     ctx.save(); ctx.imageSmoothingEnabled = false;
-    if (this.mode === 'game') {
+    if (game) {
       for (const marker of session.checkpoints) {
         const anchor = toScreen({ x: session.room.x + marker.x + marker.width / 2, y: session.room.y + marker.y });
         const x = Math.round(anchor.x * a) / a, y = Math.round(anchor.y * d) / d;

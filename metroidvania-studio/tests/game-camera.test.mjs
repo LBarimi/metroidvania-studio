@@ -55,6 +55,19 @@ test('small axes stay anchored at the lower-left while the visible box remains i
   camera.move({ x: -999, y: -999 }); assert.deepEqual(camera.center, { x: 10, y: 5.625 });
   assert.deepEqual(camera.visibleFrame, { x: 0, y: 0, width: 12, height: 8 });
 });
+test('game framing centers a small room per axis and retains tracking on a longer axis', () => {
+  const camera = new GameCamera('center');
+  camera.sync(room({ x: -12, y: 6, width: 8, height: 8 }), profile(), 'a');
+  assert.deepEqual(camera.center, { x: -8, y: 10 });
+  camera.move({ x: 0, y: 0 });
+  assert.deepEqual(camera.frame, { x: -18, y: 4.375, width: 20, height: 11.25 });
+  assert.deepEqual(camera.visibleFrame, { x: -12, y: 6, width: 8, height: 8 });
+  camera.sync(room({ x: -12, y: 6, width: 48, height: 8 }), profile(), 'a');
+  const target = { x: 13.123, y: 99 };
+  assert.deepEqual(camera.constrain(target), { x: target.x, y: 10 });
+  camera.move(target);
+  assert.deepEqual(camera.center, { x: 13.125, y: 10 });
+});
 test('pixel alignment includes odd resolutions and PPU changes preserve framing', () => {
   const camera = new GameCamera(); camera.sync(room(), profile(16, 427, 239), 'a'); camera.move({ x: 19.153, y: 13.141 });
   assert.equal(camera.frame.x * 16, Math.round(camera.frame.x * 16));

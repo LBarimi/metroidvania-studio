@@ -538,9 +538,9 @@ export class MapCanvas {
     if (p.x !== x || p.y !== y) this.center = { x: this.center.x + (p.x - x) / this.scale, y: this.center.y - (p.y - y) / this.scale };
   }
   private origin(): Point { return this.renderOrigin || this.computeOrigin(); }
-  private computeOrigin(): Point {
+  private computeOrigin(pixelPerfect = this.gameCamera.pixelPerfect): Point {
     const x = this.width / 2 - this.center.x * this.scale, y = this.height / 2 + this.center.y * this.scale;
-    if (this.cameraPreview && !this.gameCamera.pixelPerfect) return { x, y };
+    if (this.cameraPreview && !pixelPerfect) return { x, y };
     return { x: Math.round(x * this.dpr) / this.dpr, y: Math.round(y * this.dpr) / this.dpr };
   }
   private point(e: MouseEvent): Point { const r = this.canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
@@ -1354,7 +1354,7 @@ export class MapCanvas {
     }
     ctx.fillStyle = this.cameraPreview ? '#0b0b0b' : '#191919'; ctx.fillRect(0, 0, this.width, this.height);
     if (!this.state) { if (damage) ctx.restore(); return; }
-    this.renderOrigin = this.computeOrigin();
+    this.renderOrigin = this.computeOrigin(!!playRoom || this.gameCamera.pixelPerfect);
     const cameraRect = this.cameraPreview ? this.cameraScreenRect() : null;
     if (cameraRect) { ctx.save(); ctx.beginPath(); ctx.rect(cameraRect.x, cameraRect.y, cameraRect.width, cameraRect.height); ctx.clip(); ctx.fillStyle = '#191919'; ctx.fillRect(cameraRect.x, cameraRect.y, cameraRect.width, cameraRect.height); }
     const s = this.state.selection;
