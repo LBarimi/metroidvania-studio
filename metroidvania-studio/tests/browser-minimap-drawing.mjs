@@ -22,7 +22,7 @@ try {
   const edit = page.locator('#minimap-drawing-tab'), map = page.locator('#map-tab');
   const canvas = page.locator('#minimap-drawing-canvas');
   assert.equal(await edit.textContent(), 'Edit minimap');
-  assert.equal(await page.locator('#minimap-tab').count(), 0);
+  assert.equal(await page.locator('#minimap-tab').textContent(), 'View minimap');
   await edit.click(); await frame();
   assert.equal(await page.locator('.sidebar').isVisible(), false);
   const chips = await page.locator('.minimap-chip-list button').evaluateAll(nodes => nodes.map(node => node.dataset.chip));

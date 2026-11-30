@@ -74,7 +74,7 @@ The color under **New room chip** applies to the next rooms you place. To recolo
 
 ## Navigate and edit
 
-Middle-drag to pan and use the wheel to zoom. Select a room and press the green play button to try it in **Game screen**.
+Open **View minimap** to see the world without placement tools. Middle-drag to pan and use the wheel to zoom in either minimap tab. Double-click a room to open it in **Map editor**. In **Edit minimap**, select a room and press the green play button to try it in **Game screen**.
 
 ## Outlines and entrances
 

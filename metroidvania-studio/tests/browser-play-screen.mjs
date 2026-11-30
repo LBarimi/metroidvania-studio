@@ -63,8 +63,7 @@ try {
   const room = page.locator('#room-list button').first();
   await room.waitFor();
   await page.locator('#language').selectOption('EN');
-  assert.deepEqual(await page.locator('#tabs > button').evaluateAll(items => items.slice(0, 3).map(item => item.textContent)), ['Map editor', 'Edit minimap', 'Game screen']);
-  assert.equal(await page.locator('#minimap-tab').count(), 0);
+  assert.deepEqual(await page.locator('#tabs > button').evaluateAll(items => items.slice(0, 4).map(item => item.textContent)), ['Map editor', 'Edit minimap', 'View minimap', 'Game screen']);
   assert.equal(await page.getByRole('button', { name: /Open separate view/ }).count(), 0);
   await inTopRow(play, editor);
   await page.setViewportSize({ width: 800, height: 940 });

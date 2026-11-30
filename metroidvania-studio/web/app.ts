@@ -623,8 +623,9 @@ function drawChrome(): void {
       }), null, button(locale.t('about'), aboutDialog)]));
   const editorTab = button(locale.t('editor'), () => switchView('map')); editorTab.id = 'map-tab';
   const drawingTab = button(locale.t('minimapDraw'), () => switchView('drawing')); drawingTab.id = 'minimap-drawing-tab';
+  const minimapTab = button(locale.t('minimap'), () => switchView('minimap')); minimapTab.id = 'minimap-tab';
   const gameTab = button(locale.t('gameScreen'), () => switchView('game')); gameTab.id = 'game-tab';
-  el('tabs').replaceChildren(editorTab, drawingTab, gameTab, text('div', '', 'spacer'), inspectorToggle);
+  el('tabs').replaceChildren(editorTab, drawingTab, minimapTab, gameTab, text('div', '', 'spacer'), inspectorToggle);
   drawDrawingPanel();
   generateButton.title = generateButton.textContent = locale.t('proceduralGeneration');
   play.canvas.title = locale.t('playControls'); play.canvas.setAttribute('aria-label', play.canvas.title);
@@ -682,7 +683,7 @@ async function startSelectedRoom(): Promise<void> {
 }
 async function switchView(next: ViewMode): Promise<void> {
   if (next !== 'map' && map.cameraPreview) map.gameView(false);
-  const fromChips = viewMode === 'drawing';
+  const fromMinimap = viewMode === 'drawing' || viewMode === 'minimap';
   if (next === 'game' && !play.active && selectedPlayRoom()) { await startSelectedRoom(); return; }
   viewMode = next; updateView();
   if (next === 'minimap') mini.fit();
@@ -692,7 +693,7 @@ async function switchView(next: ViewMode): Promise<void> {
     const p = play.position; map.center = { x: p.x, y: p.y + .9 }; map.requestDraw(); el('map-canvas').focus();
   } else if (next === 'map' && fitGeneratedMap) {
     map.fit(); fitGeneratedMap = false;
-  } else if (fromChips && next === 'map') {
+  } else if (fromMinimap && next === 'map') {
     await api.settled();
     if (viewMode === 'map' && state?.selection.roomId) { map.selectRoomTarget(state.selection.roomId); map.frameRoom(true); }
   }
@@ -712,7 +713,7 @@ function updateView(): void {
   generateButton.hidden = miniMode || gameMode || cameraPreview;
   map.setActive(mapMode); mini.setActive(miniMode); drawing.setActive(drawingMode); preview.setVisible(mapMode && !play.active); preview.updateLabels();
   play.setView(gameMode ? 'game' : mapMode && !cameraPreview ? 'map' : 'paused'); updatePlayControls();
-  for (const [id, selected] of [['map-tab', mapMode], ['game-tab', gameMode], ['minimap-drawing-tab', drawingMode]] as const) {
+  for (const [id, selected] of [['map-tab', mapMode], ['minimap-drawing-tab', drawingMode], ['minimap-tab', miniMode], ['game-tab', gameMode]] as const) {
     const tab = el(id); tab.classList.toggle('active', selected); tab.setAttribute('aria-pressed', String(selected));
   }
   el<HTMLButtonElement>('undo').disabled = (miniMode || gameMode || cameraPreview) || !state?.canUndo;

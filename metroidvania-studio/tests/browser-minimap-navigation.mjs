@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 
 export async function verifyMiniMapNavigation(page) {
   const navigation = await page.context().newPage();
-  const link = new URL(page.url()); link.searchParams.set('view', 'minimap');
+  const link = new URL(page.url()); link.searchParams.delete('view');
   try {
     await navigation.goto(link.href);
     await navigation.locator('#room-list button').first().waitFor({ state: 'attached' });
+    await navigation.locator('#minimap-tab').click();
+    assert.equal(await navigation.locator('#minimap-tab').getAttribute('aria-pressed'), 'true');
     return await verifyLegacyMiniMapNavigation(navigation);
   } finally { await navigation.close(); }
 }
