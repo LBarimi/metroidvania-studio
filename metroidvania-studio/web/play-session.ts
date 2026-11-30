@@ -1,6 +1,6 @@
 import type { Cell, MapObject, Point, Room } from './types.js';
 
-export type PlayMotion = 'idle' | 'walk' | 'run' | 'climb' | 'jump-up' | 'jump-down' | 'hurt' | 'death';
+export type PlayMotion = 'idle' | 'walk' | 'run' | 'climb' | 'jump-up' | 'jump-down';
 export interface PlayInput { horizontal: number; vertical: number; jump: boolean; run: boolean }
 
 const ladder = 'traversal-ladder', platform = 'traversal-floor';
@@ -34,7 +34,6 @@ export class PlaySession {
   facing: 1 | -1 = 1;
   motion: PlayMotion = 'idle';
   motionTime = 0;
-  health = 3;
   private grid = new Map<string, Cell>();
   private readonly startRoomId: string;
   private rooms = new Map<string, Room>();
@@ -45,9 +44,6 @@ export class PlaySession {
   private grounded = false;
   private climbing = false;
   private drop = 0;
-  private hurt = 0;
-  private knockback = 0;
-  private hazards: Room['objects'] = [];
   private barriers: Room['objects'] = [];
   private portals: Room['objects'] = [];
   private roomCheckpoints: Room['objects'] = [];
@@ -110,14 +106,12 @@ export class PlaySession {
     this.room = room;
     this.grid = new Map(room.foreground.filter(cell => this.visible(cell.groupId)).map(cell => [key(cell.x, cell.y), cell]));
     const visible = room.objects.filter(object => this.visible(object.groupId));
-    this.hazards = visible.filter(object => object.properties.some(p => p.key === 'damage' && Number(p.value) > 0));
     this.barriers = visible.filter(object => object.definition.toLowerCase() === 'invisiblewall');
     this.roomCheckpoints = visible.filter(object => object.definition.toLowerCase() === 'respawn');
     this.portals = visible.filter(object => this.links.has(object.id));
   }
 
   get worldPosition(): Point { return { x: this.position.x + this.room.x, y: this.position.y + this.room.y }; }
-  get dead(): boolean { return this.health === 0; }
   get checkpoints(): readonly MapObject[] { return this.roomCheckpoints; }
   get checkpointId(): string | undefined { return this.checkpoint?.objectId; }
 
@@ -136,41 +130,23 @@ export class PlaySession {
   }
 
   private resetAt(point: Point): void {
-    this.arrivalPortal = ''; this.facing = 1; this.health = 3; this.hurt = 0;
+    this.arrivalPortal = ''; this.facing = 1;
     this.placeAt(point);
   }
 
   private placeAt(point: Point): void {
     this.position = point;
-    this.velocity = this.drop = this.knockback = 0; this.climbing = false;
+    this.velocity = this.drop = 0; this.climbing = false;
     this.grounded = this.supported(this.position); this.motion = 'idle'; this.motionTime = 0;
   }
 
-  hit(): void {
-    if (this.dead || this.hurt > 0) return;
-    this.climbing = false;
-    if (--this.health === 0) { this.drop = 0; this.setMotion('death'); return; }
-    this.hurt = .36; this.knockback = -this.facing * 4.7;
-    this.velocity = Math.max(this.velocity, 3.2); this.grounded = false;
-    this.setMotion('hurt');
-  }
-
   step(dt: number, input: PlayInput): void {
-    if (this.dead) {
-      if (this.grounded) this.motionTime += dt;
-      else {
-        this.velocity = Math.max(-29, this.velocity - 31 * dt);
-        this.moveY(this.velocity * dt);
-        this.motionTime = Math.min(.36, this.motionTime + dt);
-      }
-      return;
-    }
     const { horizontal, vertical, jump, run } = input;
-    this.drop = Math.max(0, this.drop - dt); this.hurt = Math.max(0, this.hurt - dt);
-    if (horizontal && !this.hurt) this.facing = horizontal < 0 ? -1 : 1;
+    this.drop = Math.max(0, this.drop - dt);
+    if (horizontal) this.facing = horizontal < 0 ? -1 : 1;
     const rung = this.rungAt(this.position);
     const jumpedFromLadder = jump && this.climbing;
-    if (!rung || jump || this.hurt) this.climbing = false;
+    if (!rung || jump) this.climbing = false;
     else if (vertical) {
       const aligned = { ...this.position, x: rung.x + .5 };
       if (!this.solidAt(aligned)) { this.climbing = true; this.position.x = aligned.x; }
@@ -183,21 +159,17 @@ export class PlaySession {
       return;
     }
     this.climbing = false;
-    if (jump && !this.hurt && (this.grounded || jumpedFromLadder)) {
+    if (jump && (this.grounded || jumpedFromLadder)) {
       if (vertical < 0 && this.onPlatform()) { this.drop = .24; this.velocity = -3; }
       else this.velocity = 12;
       this.grounded = false;
     }
-    const dx = (this.hurt ? this.knockback * this.hurt / .36 : horizontal * (run ? 8 : 5)) * dt;
     const beforeX = this.position.x;
-    this.moveX(dx);
+    this.moveX(horizontal * (run ? 8 : 5) * dt);
     this.velocity = Math.max(-29, this.velocity - 31 * dt);
     this.grounded = false;
-    const speed = this.velocity;
-    this.moveY(speed * dt);
-    if ((this.grounded && speed < -22) || this.touches(this.hazards, this.position)) this.hit();
-    if (this.dead) return;
-    this.setMotion(this.hurt ? 'hurt' : !this.grounded ? this.velocity > 0 ? 'jump-up' : 'jump-down'
+    this.moveY(this.velocity * dt);
+    this.setMotion(!this.grounded ? this.velocity > 0 ? 'jump-up' : 'jump-down'
       : Math.abs(this.position.x - beforeX) > epsilon ? run ? 'run' : 'walk' : 'idle', dt);
     this.checkPassages(input);
   }
@@ -326,7 +298,7 @@ export class PlaySession {
     const half = Math.min(halfWidth, this.room.width / 2);
     return point.x >= half && point.x <= this.room.width - half && point.y >= 0
       && point.y <= Math.max(0, this.room.height - height)
-      && !this.solidAt(point) && !this.touches(this.hazards, point);
+      && !this.solidAt(point);
   }
 
   private markerPosition(object: MapObject): Point | undefined {

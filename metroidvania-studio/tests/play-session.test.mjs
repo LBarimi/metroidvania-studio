@@ -54,15 +54,14 @@ test('ladder motion and drop-through platforms use the traversal tiles', () => {
   assert.ok(a.position.y < 4);
 });
 
-test('hurt, death after repeated hits and respawn retain the spawn point', () => {
+test('manual restart returns to the start before any checkpoint', () => {
   const a = new PlaySession(room(), () => true);
   const spawn = a.worldPosition;
-  a.hit(); assert.equal(a.motion, 'hurt'); assert.equal(a.health, 2);
-  a.hit(); assert.equal(a.health, 2);
-  advance(a, 60); a.hit(); advance(a, 60); a.hit();
-  advance(a, 220);
-  assert.equal(a.motion, 'death'); assert.ok(a.motionTime > 1.5);
-  a.respawn(); assert.deepEqual(a.worldPosition, spawn); assert.equal(a.health, 3);
+  advance(a, 40, { horizontal: spawn.x > a.room.x + a.room.width / 2 ? -1 : 1 });
+  assert.notDeepEqual(a.worldPosition, spawn);
+  a.respawn();
+  assert.deepEqual(a.worldPosition, spawn);
+  assert.equal(a.motion, 'idle');
 });
 
 test('an authored start is used when visible and clear in a manually made room', () => {
@@ -86,12 +85,9 @@ test('paired side portals work both ways and the last checkpoint survives anothe
   assert.equal(session.checkpointId, 'checkpoint');
   advance(session, 250, { horizontal: -1 });
   assert.equal(session.room.id, a.id);
-  for (let i = 0; i < 3; i++) { session.hit(); advance(session, 60); }
-  assert.equal(session.dead, true);
   session.respawn();
   assert.equal(session.room.id, b.id);
   assert.deepEqual(session.position, { x: 2.5, y: 1 });
-  assert.equal(session.health, 3);
 
   const blocked = { ...b, foreground: [...b.foreground, cell(0, 1)] };
   const blockedSession = new PlaySession(a, () => true, [a, blocked]);

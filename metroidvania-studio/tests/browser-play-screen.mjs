@@ -91,14 +91,6 @@ try {
   await page.locator('#game-tab').click(); await hasHead('game-screen-canvas');
   assert.deepEqual((await state()).document, original, 'Play must not change the map.');
 
-  for (let i = 0; i < 3; i++) { await page.keyboard.press('x'); await page.waitForTimeout(420); }
-  await page.waitForTimeout(1400);
-  const vanished = await game.evaluate(c => {
-    const data = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-    for (let i = 0; i < data.length; i += 4) if (data[i] === 245 && data[i + 1] === 229 && data[i + 2] === 199) return false;
-    return true;
-  });
-  assert.ok(vanished);
   await page.keyboard.press('Enter'); await hasHead('game-screen-canvas');
   await page.keyboard.press('Escape'); await editor.waitFor({ state: 'visible' });
 
@@ -144,13 +136,12 @@ try {
     await page.keyboard.down('ArrowRight'); await shownRoom(second);
     await page.waitForTimeout(560); await page.keyboard.up('ArrowRight');
     await page.keyboard.down('ArrowLeft'); await shownRoom(first); await page.keyboard.up('ArrowLeft');
-    for (let i = 0; i < 3; i++) { await page.keyboard.press('x'); await page.waitForTimeout(420); }
     await page.keyboard.press('Enter'); await shownRoom(second);
     assert.deepEqual((await state()).document, twoRooms);
   } finally { await load(original); }
 
   assert.deepEqual(errors, []);
-  console.log('Room play, native camera, portal traversal, checkpoint respawn and minimap launch passed.');
+  console.log('Room play, native camera, legacy portal traversal, checkpoint return and minimap launch passed.');
 } finally {
   await browser.close();
   if (installedOverride) {

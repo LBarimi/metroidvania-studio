@@ -12,8 +12,6 @@ const clips: Record<PlayMotion, { row: number; ms: number[]; loop?: boolean }> =
   climb: { row: 2, ms: [80, 70, 60, 70, 70, 90, 80, 70, 60, 70, 70, 90], loop: true },
   'jump-up': { row: 3, ms: [60, 70, 65, 65, 80] },
   'jump-down': { row: 4, ms: [75, 70, 70, 65, 60] },
-  hurt: { row: 5, ms: [100] },
-  death: { row: 6, ms: Array(15).fill(100) },
   walk: { row: 7, ms: Array(8).fill(110), loop: true }
 };
 
@@ -91,10 +89,10 @@ export class PlayScreen {
       if (event.key === ' ' && !event.repeat) this.jump = true;
       return true;
     }
-    if (event.code === 'KeyX' || event.key.toLowerCase() === 'x' || event.key === 'Enter' && this.session.dead) {
+    if (event.key === 'Enter') {
       if (!event.repeat) {
-        if (this.session.dead && event.key === 'Enter') this.session.respawn();
-        else this.session.hit();
+        this.session.respawn();
+        this.lastActor = '';
       }
       return true;
     }
