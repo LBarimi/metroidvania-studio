@@ -73,6 +73,19 @@ Dimensions must be positive, scales must be nonzero, and all numeric values must
 
 `properties` merges string values by key; a `null` value removes a key. Layer changes are not supported by `object.update`; recreate the object in the required layer. Definition-specific rendering and placement restrictions belong to the host's catalog validation.
 
+## Parallax backdrops
+
+Backdrop layers are `backgroundDecals` and `foregroundDecals`. Use `inspect` to retrieve backdrop IDs and their saved properties.
+
+| Operation | Required fields | Optional fields |
+| --- | --- | --- |
+| `styleground.add` | — | `id`, `name`, `type`, `layer`, `texture`, `scrollX`, `scrollY`, `alpha`, `loopX`, `loopY`, `roomFilter`, `visible`, `parentId`, `properties` |
+| `styleground.update` | `stylegroundId` | `name`, `type`, `layer`, `texture`, `scrollX`, `scrollY`, `alpha`, `loopX`, `loopY`, `roomFilter`, `visible`, `parentId`, `properties` |
+| `styleground.delete` | `stylegroundId` | — |
+| `styleground.preset` | `preset` | `roomIds` |
+
+Apply a preset such as `ice-cavern` to selected rooms or omit `roomIds` to apply it to all rooms. An empty preset clears generated preset layers for the target rooms. [Headless backdrop commands](../cli/headless-editor.md)
+
 ## Properties and camera
 
 | Operation | Required fields | Optional fields |

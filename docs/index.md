@@ -10,7 +10,7 @@ Automate map creation with [Lua scripts](scripting/quick-start.md), a [headless 
 
 ## Play Your World
 
-![Run down slopes, open the full minimap, and cross two more portals while playing in Map editor](assets/play-your-world.gif)
+![Play through rooms with parallax backgrounds, open the full minimap, and continue through portals in Map editor](assets/play-your-world.gif)
 
 [Playtest controls](game-preview.md#play-a-room)
 
@@ -62,6 +62,7 @@ Export a shared JSON format and import it with an engine package. Maps and textu
 | Godot | [Godot addon](https://github.com/LBarimi/metroidvania-studio/tree/main/engine-packages/godot) |
 | Unreal Engine 4 / 5 | [UE4 plugin](https://github.com/LBarimi/metroidvania-studio/tree/main/engine-packages/ue4) · [UE5 plugin](https://github.com/LBarimi/metroidvania-studio/tree/main/engine-packages/ue5) |
 | SDL3 | [C++ integration and sample](https://github.com/LBarimi/metroidvania-studio/tree/main/engine-packages/sdl) |
+| GameMaker | [GML integration](https://github.com/LBarimi/metroidvania-studio/tree/main/engine-packages/gamemaker) |
 
 [Map JSON format](../metroidvania-studio/contracts/FORMAT.md) · [Texture files and engine resources](textures.md)
 

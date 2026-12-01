@@ -4,7 +4,7 @@
 
 Select a room and press the green play button in **Map editor** or **Edit minimap**. Sample Man starts at a clear **Spawn** marker in that room, or at a repeatable open spot if the room has no usable marker. The camera follows the player and uses the resolution and PPU from the Map editor toolbar. If the room fits inside the frame on either axis, it stays centered on that axis. The upper-right minimap focuses on your current room and its surroundings. Press **M** to pause and open the full minimap. Press **Esc** to close it and resume. Switch back to **Map editor** to keep playing in the editor canvas.
 
-![Run down slopes, open the full minimap, and cross two more portals while playing in Map editor](assets/play-your-world.gif)
+![Play through rooms with parallax backgrounds, open the full minimap, and continue through portals in Map editor](assets/play-your-world.gif)
 
 Use **←/→** to walk, **Shift** to run, and **Space** to jump. Use **↑/↓** to climb. On a ladder, hold **←/→** and press **Space** to jump off in that direction. Keep holding **↑** during a straight jump to grab the ladder again at the top of the jump. Descending onto a platform releases the ladder. **↓+Space** drops through one-way platforms. While standing still in **Game screen**, hold **↑/↓** to look higher or lower. Outside the full minimap, press **Esc** or use the red stop button at the top to end play. The play session leaves the map and its Undo history intact.
 

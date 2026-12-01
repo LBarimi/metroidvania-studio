@@ -1,5 +1,14 @@
 # Changes
 
+## 1.3.7
+
+- Add parallax background and foreground layers with five biome presets. Generate matching backdrops alongside terrain, or edit their textures, scroll speeds, and room filters in Stylegrounds.
+- Define custom entities in the editor with typed fields, defaults, and references to other objects. Organize map content with a nested layer group tree and group opacity.
+- Add weighted autotile variants and 3×3 rules that place decorative tiles around matching terrain.
+- Import whole worlds in Unity and Godot, including portal links, and follow live edits from the web editor. Unity keeps generated prefabs for different source maps separate when reimporting.
+- Add a GameMaker GML integration package for map rendering, portal lookups, and trigger requests. Extend the shared Unreal Engine and SDL3 loaders with world, portal, and autotile rule data.
+- Generate, inspect, and edit backdrops through the headless CLI, MCP, and Lua.
+
 ## 1.3.6
 
 - Start a playtest from a selected room in **Map editor** or **Edit minimap**. Walk, run, jump and climb with Sample Man, cross linked portals, and return to the last checkpoint with **Enter**.

@@ -4,7 +4,7 @@ Metroidvania Studio is a free, open-source 2D level editor for metroidvania game
 
 [Get started](#get-started) · [Website](https://lbarimi.github.io/metroidvania-studio/) · [Documentation](https://lbarimi.github.io/metroidvania-studio/guides.html) · [Release notes](CHANGELOG.md)
 
-**Metroidvania Studio 1.3.6** adds in-editor playtesting. Generate a world with editable terrain, ladders, drop-through platforms and linked portals, then play it from any selected room. [Download the editor](https://github.com/LBarimi/metroidvania-studio/releases/latest), [install the CLI and MCP server from npm](https://www.npmjs.com/package/metroidvania-studio), or [build from source](#build-from-source).
+**Metroidvania Studio 1.3.7** adds parallax backdrops, custom entities, and automatic tile decoration. Design a connected world, play it in the editor, and import it into your game. [Download the editor](https://github.com/LBarimi/metroidvania-studio/releases/latest), [install the CLI and MCP server from npm](https://www.npmjs.com/package/metroidvania-studio), or [build from source](#build-from-source).
 
 **Automate your workflow:** [Lua scripts](docs/scripting/quick-start.md), a [headless CLI](docs/cli/quick-start.md), and a [local MCP server for AI agents](docs/mcp/setup.md).
 
@@ -24,7 +24,7 @@ Local LLMs with shell access can use the CLI to generate seeded tilemaps and dri
 
 ## Play Your World
 
-![Run down slopes, open the full minimap, and cross two more portals while playing in Map editor](media/readme/play-your-world.gif)
+![Play through rooms with parallax backgrounds, open the full minimap, and continue through portals in Map editor](media/readme/play-your-world.gif)
 
 ## Design Your Minimap
 
@@ -127,6 +127,7 @@ Open **Help → Documentation** for searchable guides and the API reference, inc
 | Unreal Engine 4 | 4.27 and its C++ toolchain, tested on 4.27.2 | [Plugin ZIP](engine-packages/ue4/metroidvania-studio.zip) | [Guide](engine-packages/ue4/INSTALL_EN.txt) |
 | Unreal Engine 5 | UE5 and its C++ toolchain, tested on 5.8.2 | [Plugin ZIP](engine-packages/ue5/metroidvania-studio.zip) | [Guide](engine-packages/ue5/INSTALL_EN.txt) |
 | SDL3 | SDL 3.4+, CMake 3.24+ and a C++17 compiler | [C++ source ZIP](engine-packages/sdl/metroidvania-studio.zip) | [Guide](engine-packages/sdl/INSTALL_EN.txt) |
+| GameMaker | GameMaker 2024+ | [GML integration ZIP](engine-packages/gamemaker/metroidvania-studio.zip) | [Guide](engine-packages/gamemaker/INSTALL_EN.txt) |
 
 Each engine folder includes translated installation guides. Maps use JSON format v2 with 16-pixel tiles. Engine packages import and render the rooms, while gameplay stays in your game project. [Map format](metroidvania-studio/contracts/FORMAT.md) · [Engine validation targets](integrations/VALIDATION.md)
 
@@ -142,7 +143,7 @@ The release ZIPs include a [CLI launcher](docs/cli/release-downloads.md) with `g
 
 ```sh
 npm run pack:local
-npm install --global ./builds/npm/metroidvania-studio-1.3.6.tgz
+npm install --global ./builds/npm/metroidvania-studio-1.3.7.tgz
 metroidvania-studio version
 metroidvania-studio capabilities
 ```

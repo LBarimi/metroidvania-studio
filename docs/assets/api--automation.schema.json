@@ -852,6 +852,237 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "parallax",
+                  "folder",
+                  "solid",
+                  "effect"
+                ]
+              },
+              "layer": {
+                "type": "string",
+                "enum": [
+                  "backgroundDecals",
+                  "foregroundDecals"
+                ]
+              },
+              "texture": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "scrollX": {
+                "type": "number"
+              },
+              "scrollY": {
+                "type": "number"
+              },
+              "alpha": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "default": 1
+              },
+              "loopX": {
+                "type": "boolean",
+                "default": true
+              },
+              "loopY": {
+                "type": "boolean",
+                "default": false
+              },
+              "visible": {
+                "type": "boolean",
+                "default": true
+              },
+              "roomFilter": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "parentId": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "properties": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 65536
+                }
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "op": {
+                "const": "styleground.add"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "parallax",
+                  "folder",
+                  "solid",
+                  "effect"
+                ]
+              },
+              "layer": {
+                "type": "string",
+                "enum": [
+                  "backgroundDecals",
+                  "foregroundDecals"
+                ]
+              },
+              "texture": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "scrollX": {
+                "type": "number"
+              },
+              "scrollY": {
+                "type": "number"
+              },
+              "alpha": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "default": 1
+              },
+              "loopX": {
+                "type": "boolean",
+                "default": true
+              },
+              "loopY": {
+                "type": "boolean",
+                "default": false
+              },
+              "visible": {
+                "type": "boolean",
+                "default": true
+              },
+              "roomFilter": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "parentId": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "properties": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 65536
+                }
+              },
+              "stylegroundId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "op": {
+                "const": "styleground.update"
+              }
+            },
+            "required": [
+              "op",
+              "stylegroundId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "stylegroundId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "op": {
+                "const": "styleground.delete"
+              }
+            },
+            "required": [
+              "op",
+              "stylegroundId"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "preset": {
+                "type": "string",
+                "enum": [
+                  "",
+                  "grassland",
+                  "ancient-ruins",
+                  "ice-cavern",
+                  "volcanic",
+                  "rock"
+                ]
+              },
+              "roomIds": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1024,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              },
+              "op": {
+                "const": "styleground.preset"
+              }
+            },
+            "required": [
+              "op",
+              "preset"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
               "roomId": {
                 "type": "string",
                 "minLength": 1,
