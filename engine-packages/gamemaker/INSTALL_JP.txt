@@ -1,0 +1,12 @@
+Metroidvania Studio — GameMaker 連携インストール手順 (JP)
+
+1. metroidvania-studio.zip を一時フォルダーに展開します。
+2. scripts/ 内の3つのGMLスクリプトをGameMakerプロジェクトに追加します:
+   - scr_ms_trigger_events.gml
+   - scr_ms_trigger_manager.gml
+   - scr_ms_loader.gml
+3. 書き出した Maps/、.studio/catalog.json、Textures/ を datafiles/ (Included Files) に配置します。
+4. Create イベントで ms_load_world("Maps/world.map.json", ".studio/catalog.json", "") を呼び出します。
+5. Draw イベントで ms_draw_room(current_room, 0, 0)、Clean Up で ms_destroy_world(world) を呼び出します。
+
+詳細は README.md と TRIGGERS.md を参照してください。

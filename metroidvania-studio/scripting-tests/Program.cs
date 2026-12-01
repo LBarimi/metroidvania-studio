@@ -22,7 +22,8 @@ var tests = new (string Name, Action Body)[]
     ("duplicated room object IDs remain deterministic", DuplicateIds),
     ("Lua-generated object IDs are numeric and deterministic", NumericObjectIds),
     ("reused values cannot amplify JSON past its budget", JsonAmplification),
-    ("tile inspection is bounded and uses the input snapshot", TileInspection)
+    ("tile inspection is bounded and uses the input snapshot", TileInspection),
+    ("styleground operations and inspection work from Lua", StylegroundScripting)
 };
 int failed = 0;
 foreach (var test in tests)
@@ -43,6 +44,21 @@ static void MinimapPlacement()
     var placed = MapDocumentStore.Deserialize(result.DocumentJson).rooms.Single();
     Check(placed.name == "West corridor" && placed.id == result.Logs.Single(), "Lua receives the editable room ID.");
     Check(placed.x == -8 && placed.y == 0 && placed.properties.Single().value == "#34899f", "Chip position and color persist.");
+}
+
+static void StylegroundScripting()
+{
+    var result = LuaScriptRunner.Run(Empty(), """
+        local room = studio.room.add { name = "Summit", x = 0, y = 0, width = 20, height = 12 }
+        studio.styleground.preset { preset = "ice-cavern", roomIds = { room } }
+        local extra = studio.styleground.add { name = "Custom Mist", texture = "Textures/bg/grassland/04-mist-fg.png", layer = "foregroundDecals", scrollX = 1.2, alpha = 0.7 }
+        studio.styleground.update { stylegroundId = extra, visible = true }
+        assert(#studio.stylegrounds() == 0)
+        print(extra)
+        """);
+    var doc = MapDocumentStore.Deserialize(result.DocumentJson);
+    Check(doc.stylegrounds.Count == 5, $"Expected 4 preset + 1 custom styleground, got {doc.stylegrounds.Count}.");
+    Check(doc.stylegrounds[^1].id == result.Logs.Single(), "Lua receives the generated styleground ID.");
 }
 
 static void NumericObjectIds()

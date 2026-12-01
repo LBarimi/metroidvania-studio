@@ -1,0 +1,13 @@
+Metroidvania Studio — Установка интеграции GameMaker (RU)
+
+1. Распакуйте metroidvania-studio.zip во временную папку.
+2. Добавьте 3 скрипта GML из scripts/ в ваш проект GameMaker:
+   - scr_ms_trigger_events.gml
+   - scr_ms_trigger_manager.gml
+   - scr_ms_loader.gml
+3. Поместите экспортированные Maps/, .studio/catalog.json и Textures/ в папку datafiles/ (Included Files) проекта GameMaker.
+4. Загрузите мир в событии Create:
+   world = ms_load_world("Maps/world.map.json", ".studio/catalog.json", "");
+5. Отрисуйте комнату в Draw через ms_draw_room(current_room, 0, 0) и освободите ресурсы в Clean Up через ms_destroy_world(world).
+
+Подробности смотрите в README.md и TRIGGERS.md.

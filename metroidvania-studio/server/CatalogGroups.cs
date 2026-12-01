@@ -120,7 +120,7 @@ public sealed partial class Catalog
         string serialized = node.ToJsonString();
         if (Utf8.GetByteCount(serialized) > MaximumCatalogBytes) throw new InvalidDataException("@tilesetCatalogFull");
         ValidateComplexity(ParseClone(serialized));
-        files.PublishTextureCatalog(serialized, expected); Refresh();
+        files.PublishTextureCatalog(serialized, expected); Refresh(force: true);
     }
     private ProjectFiles.DiskFingerprint? CatalogWriteExpectation()
     {

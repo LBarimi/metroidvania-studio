@@ -14,6 +14,8 @@ namespace MetroidvaniaStudio.Integration
             {
                 if (triggers == null)
                 {
+                    var world = GetComponentInParent<StudioImportedWorld>();
+                    if (world) { triggers = world.Triggers; return triggers; }
                     var room = StudioRoomBuilder.Parse(documentJson).rooms.Find(value => value.id == roomId);
                     InitializeTriggers(room, new StudioTriggerManager());
                 }

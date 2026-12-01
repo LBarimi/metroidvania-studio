@@ -1,0 +1,14 @@
+Metroidvania Studio — GameMaker 연동 설치 안내 (KR)
+
+1. metroidvania-studio.zip 압축을 임시 폴더에 풉니다.
+2. scripts/ 폴더의 GML 스크립트 3개를 GameMaker 프로젝트의 Scripts에 추가합니다:
+   - scr_ms_trigger_events.gml
+   - scr_ms_trigger_manager.gml
+   - scr_ms_loader.gml
+3. 내보낸 Maps/, .studio/catalog.json, Textures/를 GameMaker 프로젝트의 datafiles/(Included Files)에 배치합니다.
+4. Create 이벤트에서 방 또는 전체 월드를 로드합니다:
+   world = ms_load_world("Maps/world.map.json", ".studio/catalog.json", "");
+   current_room = world.rooms[0];
+5. Draw 이벤트에서 ms_draw_room(current_room, 0, 0)으로 그리고 Clean Up 이벤트에서 ms_destroy_world(world)로 리소스를 해제합니다.
+
+포탈 연결, 사다리/통과 바닥 판정, 번호 트리거 이벤트(Trigger001–Trigger200)는 README.md와 TRIGGERS.md를 참고하세요.

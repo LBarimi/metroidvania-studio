@@ -58,7 +58,12 @@ public static class ProjectBundleExporter
             foreach (var sprite in material.GetProperty("sprites").EnumerateArray()) Sprite(sprite);
             if (!material.TryGetProperty("editorTileset", out var settings) || settings.ValueKind != JsonValueKind.Object) continue;
             if (settings.TryGetProperty("source", out var source)) Add(source.GetString());
-            if (settings.TryGetProperty("slots", out var slots)) foreach (var slot in slots.EnumerateArray()) Sprite(slot);
+            if (settings.TryGetProperty("slots", out var slots) && slots.ValueKind == JsonValueKind.Array)
+                foreach (var slot in slots.EnumerateArray()) Sprite(slot);
+            if (settings.TryGetProperty("variants", out var variants) && variants.ValueKind == JsonValueKind.Array)
+                foreach (var variant in variants.EnumerateArray()) Sprite(variant);
+            if (settings.TryGetProperty("autoRules", out var rules) && rules.ValueKind == JsonValueKind.Array)
+                foreach (var rule in rules.EnumerateArray()) Sprite(rule);
         }
         foreach (var item in catalog.GetProperty("objects").EnumerateArray())
             if (item.TryGetProperty("sprite", out var sprite)) Sprite(sprite);

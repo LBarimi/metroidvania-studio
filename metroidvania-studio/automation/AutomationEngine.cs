@@ -69,6 +69,12 @@ public static partial class AutomationEngine
                 properties = room.properties.ToDictionary(item => item.key, item => item.value, StringComparer.Ordinal),
                 objects = room.objects.Select(item => new { objectId = item.id, definitionId = item.definition, layer = LayerName(item.layer), item.x, item.y, item.width, item.height })
             }),
+            stylegrounds = document.stylegrounds.Select(style => new
+            {
+                stylegroundId = style.id, style.name, style.type, layer = LayerName(style.layer),
+                style.texture, style.scrollX, style.scrollY,
+                properties = style.properties.ToDictionary(item => item.key, item => item.value, StringComparer.Ordinal)
+            }),
             minimap = new
             {
                 grid = new { x = grid.X, y = grid.Y, step = grid.Step },
@@ -157,6 +163,10 @@ public static partial class AutomationEngine
                 case "object.add": AddObject(operation); break;
                 case "object.update": UpdateObject(operation); break;
                 case "object.delete": DeleteObject(operation); break;
+                case "styleground.add": AddStyleground(operation); break;
+                case "styleground.update": UpdateStyleground(operation); break;
+                case "styleground.delete": DeleteStyleground(operation); break;
+                case "styleground.preset": ApplyStylegroundPreset(operation); break;
                 case "properties.set": SetProperties(operation); break;
                 case "document.update": Fields(operation, "op", "name"); Document.name = Text(operation, "name"); break;
                 case "camera.set":
@@ -494,6 +504,118 @@ public static partial class AutomationEngine
             room.objects.Remove(item);
         }
 
+        private void AddStyleground(JsonElement operation)
+        {
+            Fields(operation, "op", "id", "name", "type", "layer", "texture", "scrollX", "scrollY", "alpha", "loopX", "loopY", "roomFilter", "visible", "parentId", "properties");
+            if (Document.stylegrounds.Count >= 512) throw new ArgumentException("At most 512 stylegrounds are allowed.");
+            Charge(Document.stylegrounds.Count + 1);
+            string id = NewId(operation);
+            var style = new MapStyleground
+            {
+                id = id,
+                name = OptionalText(operation, "name", "Backdrop"),
+                type = OptionalText(operation, "type", "parallax"),
+                layer = operation.TryGetProperty("layer", out _) ? StylegroundLayer(operation) : MapLayer.BackgroundDecals,
+                texture = OptionalText(operation, "texture", "", allowEmpty: true),
+                scrollX = Number(operation, "scrollX", 0.2f),
+                scrollY = Number(operation, "scrollY", 0.1f)
+            };
+            ApplyStylegroundFields(style, operation, isNew: true);
+            Document.stylegrounds.Add(style);
+        }
+
+        private void UpdateStyleground(JsonElement operation)
+        {
+            Fields(operation, "op", "stylegroundId", "name", "type", "layer", "texture", "scrollX", "scrollY", "alpha", "loopX", "loopY", "roomFilter", "visible", "parentId", "properties");
+            Charge(Document.stylegrounds.Count + 1);
+            string id = Text(operation, "stylegroundId");
+            MapStyleground style = Document.stylegrounds.Find(item => item.id == id)
+                ?? throw new ArgumentException("Unknown styleground ID '" + id + "'.");
+            if (operation.TryGetProperty("name", out _)) style.name = Text(operation, "name");
+            if (operation.TryGetProperty("type", out _)) style.type = Text(operation, "type");
+            if (operation.TryGetProperty("layer", out _)) style.layer = StylegroundLayer(operation);
+            if (operation.TryGetProperty("texture", out _)) style.texture = Text(operation, "texture", allowEmpty: true);
+            style.scrollX = Number(operation, "scrollX", style.scrollX);
+            style.scrollY = Number(operation, "scrollY", style.scrollY);
+            ApplyStylegroundFields(style, operation, isNew: false);
+        }
+
+        private void DeleteStyleground(JsonElement operation)
+        {
+            Fields(operation, "op", "stylegroundId");
+            Charge(Document.stylegrounds.Count + 1);
+            string id = Text(operation, "stylegroundId");
+            MapStyleground style = Document.stylegrounds.Find(item => item.id == id)
+                ?? throw new ArgumentException("Unknown styleground ID '" + id + "'.");
+            Document.stylegrounds.Remove(style);
+            ids.Remove(id);
+        }
+
+        private void ApplyStylegroundPreset(JsonElement operation)
+        {
+            Fields(operation, "op", "preset", "roomIds");
+            string preset = Text(operation, "preset", allowEmpty: true).Trim();
+            List<MapRoom> targets;
+            if (operation.TryGetProperty("roomIds", out JsonElement roomIds))
+            {
+                if (roomIds.ValueKind != JsonValueKind.Array || roomIds.GetArrayLength() == 0)
+                    throw new ArgumentException("roomIds must be a nonempty array of room IDs.");
+                targets = new List<MapRoom>(roomIds.GetArrayLength());
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (JsonElement entry in roomIds.EnumerateArray())
+                {
+                    if (entry.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(entry.GetString()))
+                        throw new ArgumentException("Each roomIds entry must be a nonempty string.");
+                    string rid = entry.GetString()!;
+                    if (seen.Add(rid))
+                        targets.Add(Room(rid, true));
+                }
+            }
+            else
+            {
+                if (Document.rooms.Count == 0) throw new ArgumentException("Add at least one room before applying a backdrop preset.");
+                if (Document.rooms.Any(r => r.locked)) throw new ArgumentException("The room is locked.");
+                targets = new List<MapRoom>(Document.rooms);
+            }
+            Charge(Document.stylegrounds.Count + targets.Count * 4 + 1);
+            var existingIds = Document.stylegrounds.Select(s => s.id).ToHashSet(StringComparer.Ordinal);
+            MapStylegroundPresets.ApplyPresetForRooms(Document, targets, preset);
+            if (Document.stylegrounds.Count > 512) throw new ArgumentException("At most 512 stylegrounds are allowed.");
+            var currentIds = Document.stylegrounds.Select(s => s.id).ToHashSet(StringComparer.Ordinal);
+            foreach (string removed in existingIds) if (!currentIds.Contains(removed)) ids.Remove(removed);
+            foreach (string addedId in currentIds) ids.Add(addedId);
+        }
+
+        private void ApplyStylegroundFields(MapStyleground style, JsonElement operation, bool isNew)
+        {
+            if (style.type is not ("parallax" or "folder" or "solid" or "effect"))
+                throw new ArgumentException("Unknown styleground type '" + style.type + "'.");
+            if (!string.IsNullOrEmpty(style.texture) && (style.texture.Contains("..") || style.texture.Contains('\\') || style.texture.Contains(':') || Path.IsPathRooted(style.texture)))
+                throw new ArgumentException("Styleground texture must be a safe relative path.");
+            void SetProp(string key, string value)
+            {
+                int idx = style.properties.FindIndex(p => p.key == key);
+                if (idx < 0) style.properties.Add(new MapProperty { key = key, value = value });
+                else style.properties[idx].value = value;
+            }
+            if (operation.TryGetProperty("alpha", out _))
+            {
+                float alpha = Number(operation, "alpha");
+                if (alpha < 0f || alpha > 1f) throw new ArgumentException("Styleground alpha must be between 0 and 1.");
+                SetProp("alpha", alpha.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+            }
+            else if (isNew) SetProp("alpha", "1");
+            if (operation.TryGetProperty("loopX", out _)) SetProp("loopX", Boolean(operation, "loopX") ? "true" : "false");
+            else if (isNew) SetProp("loopX", "true");
+            if (operation.TryGetProperty("loopY", out _)) SetProp("loopY", Boolean(operation, "loopY") ? "true" : "false");
+            else if (isNew) SetProp("loopY", "false");
+            if (operation.TryGetProperty("visible", out _)) SetProp("visible", Boolean(operation, "visible") ? "true" : "false");
+            else if (isNew) SetProp("visible", "true");
+            if (operation.TryGetProperty("roomFilter", out _)) SetProp("roomFilter", Text(operation, "roomFilter", allowEmpty: true));
+            if (operation.TryGetProperty("parentId", out _)) SetProp("parentId", Text(operation, "parentId", allowEmpty: true));
+            if (operation.TryGetProperty("properties", out JsonElement properties)) MergeProperties(style.properties, properties);
+        }
+
         private void SetProperties(JsonElement operation)
         {
             Fields(operation, "op", "roomId", "values");
@@ -587,6 +709,11 @@ public static partial class AutomationEngine
     {
         "entities" => MapLayer.Entities, "triggers" => MapLayer.Triggers, "foregroundDecals" => MapLayer.ForegroundDecals,
         "backgroundDecals" => MapLayer.BackgroundDecals, _ => throw new ArgumentException("Unknown object layer.")
+    };
+    private static MapLayer StylegroundLayer(JsonElement value) => Text(value, "layer") switch
+    {
+        "backgroundDecals" => MapLayer.BackgroundDecals, "foregroundDecals" => MapLayer.ForegroundDecals,
+        _ => throw new ArgumentException("Styleground layer must be backgroundDecals or foregroundDecals.")
     };
     private static string LayerName(MapLayer layer) => layer switch
     {

@@ -115,6 +115,13 @@ export function generationSettings(presets: Map<string, string>, t: (key: string
   }
   generateTiles.addEventListener('change', showTileFields); showTileFields();
 
+  const backgroundOptions = document.createElement('div');
+  backgroundOptions.className = 'generation-toggles';
+  const backgrounds = checkbox(backgroundOptions, 'generateBackgrounds', t('generationBackgrounds'));
+  backgrounds.id = 'generation-backgrounds';
+  backgrounds.checked = true;
+  form.append(backgroundOptions);
+
   function read() {
     const roomCount = count.valueAsNumber;
     if (!Number.isInteger(roomCount) || roomCount < 1 || roomCount > MAX_MINIMAP_ROOMS) {
@@ -132,6 +139,7 @@ export function generationSettings(presets: Map<string, string>, t: (key: string
     if (!selected.length) throw new Error('@generationColorsRequired');
     if (!automaticThemes && selected.length > roomCount) throw new Error('@generationTooManyColors');
     return { roomCount, seed: seedValue, chipIds, colors: selected, automaticThemes,
+      generateBackgrounds: backgrounds.checked,
       ...(generateTiles.checked ? { generateTiles: true, tileTheme: terrainTheme.value, tileDifficulty: difficulty.value, tileSlopes: slopes.checked } : {}) };
   }
   return { form, count, read };

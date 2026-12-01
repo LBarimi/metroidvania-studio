@@ -489,6 +489,51 @@ inline std::vector<Point> Polygon(int shape)
         throw std::runtime_error("Invalid tile shape.");
     }
 }
+inline uint32_t CellHash(const std::string &roomId, int x, int y, int salt = 0)
+{
+    uint32_t hash = 2166136261u;
+    for (unsigned char c : roomId)
+    {
+        hash ^= c;
+        hash *= 16777619u;
+    }
+    hash ^= static_cast<uint32_t>(x) * 73856093u;
+    hash *= 16777619u;
+    hash ^= static_cast<uint32_t>(y) * 19349663u;
+    hash *= 16777619u;
+    hash ^= static_cast<uint32_t>(salt) * 83492791u;
+    hash *= 16777619u;
+    return hash;
+}
+inline size_t PickWeightedIndex(uint32_t hash, const std::vector<int> &weights)
+{
+    if (weights.size() <= 1) return 0;
+    uint64_t total = 0;
+    for (int w : weights) total += w > 0 ? static_cast<uint64_t>(w) : 1u;
+    if (total == 0) return 0;
+    uint64_t roll = hash % total;
+    uint64_t cursor = 0;
+    for (size_t i = 0; i < weights.size(); ++i)
+    {
+        cursor += weights[i] > 0 ? static_cast<uint64_t>(weights[i]) : 1u;
+        if (roll < cursor) return i;
+    }
+    return weights.size() - 1;
+}
+inline bool MatchesPattern(int rawMask, const std::string &pattern)
+{
+    if (pattern.size() != 9) return false;
+    const int bits[9] = {128, 1, 2, 64, -1, 4, 32, 16, 8};
+    for (int i = 0; i < 9; ++i)
+    {
+        char expected = pattern[i];
+        if (expected == '?' || expected == '.') continue;
+        bool filled = bits[i] < 0 ? true : (rawMask & bits[i]) != 0;
+        if (expected == '1' && !filled) return false;
+        if (expected == '0' && filled) return false;
+    }
+    return true;
+}
 inline bool Visible(const std::string &id, const std::map<std::string, const Json *> &groups)
 {
     auto current = id;
@@ -504,17 +549,20 @@ inline bool Visible(const std::string &id, const std::map<std::string, const Jso
     }
     return true;
 }
-inline Room LoadRoom(const std::string &mapText, const std::string &catalogText, const std::string &selected = "")
+inline Room BuildRoomFromParsed(const Json &doc, const Json &cat, const std::string &selected, bool retainRootJson)
 {
     Room result;
-    result.document = JsonReader(mapText).Read();
-    result.catalog = JsonReader(catalogText).Read();
-    Require(result.document.kind == Json::Kind::Object && result.catalog.kind == Json::Kind::Object,
+    if (retainRootJson)
+    {
+        result.document = doc;
+        result.catalog = cat;
+    }
+    Require(doc.kind == Json::Kind::Object && cat.kind == Json::Kind::Object,
             "Expected map and catalog objects.");
-    int version = result.document.Get("formatVersion").Integer();
+    int version = doc.Get("formatVersion").Integer();
     Require(version == 1 || version == 2, "Unsupported map format version.");
-    Require(result.document.Get("tileSize").Integer() == 16, "Unsupported tile size.");
-    const auto &rooms = result.document.Get("rooms").Items();
+    Require(doc.Get("tileSize").Integer() == 16, "Unsupported tile size.");
+    const auto &rooms = doc.Get("rooms").Items();
     Require(!rooms.empty() && rooms.size() <= 1024, "Invalid room count.");
     std::set<std::string> roomIds, placedIds;
     const Json *room = nullptr;
@@ -540,11 +588,11 @@ inline Room LoadRoom(const std::string &mapText, const std::string &catalogText,
     result.height = room->Get("height").Integer();
     Require(result.width >= 1 && result.width <= 1024 && result.height >= 1 && result.height <= 1024,
             "Room dimensions must be between 1 and 1024.");
-    const auto &camera = result.catalog.Get("camera");
+    const auto &camera = cat.Get("camera");
     result.ppu = camera.Get("ppu").Integer(16);
     result.referenceWidth = camera.Get("referenceWidth").Integer(320);
     result.referenceHeight = camera.Get("referenceHeight").Integer(180);
-    for (const auto &property : result.document.Get("properties").Items())
+    for (const auto &property : doc.Get("properties").Items())
     {
         auto key = property.Get("key").Text();
         int *target = key == "metroidvaniaStudio.camera.ppu"      ? &result.ppu
@@ -563,14 +611,14 @@ inline Room LoadRoom(const std::string &mapText, const std::string &catalogText,
                 result.referenceHeight >= 1 && result.referenceHeight <= 16384,
             "Invalid camera profile.");
     std::map<std::string, const Json *> groups, materials, objects;
-    for (const auto &item : result.document.Get("layerGroups").Items())
+    for (const auto &item : doc.Get("layerGroups").Items())
     {
         auto id = item.Get("id").Text();
         Require(!id.empty() && groups.emplace(id, &item).second, "Duplicate layer group.");
     }
-    for (const auto &item : result.catalog.Get("materials").Items())
+    for (const auto &item : cat.Get("materials").Items())
         Require(materials.emplace(item.Get("id").Text(), &item).second, "Duplicate material.");
-    for (const auto &item : result.catalog.Get("objects").Items())
+    for (const auto &item : cat.Get("objects").Items())
     {
         auto key = item.Get("id").Text();
         std::transform(key.begin(), key.end(), key.begin(),
@@ -614,21 +662,33 @@ inline Room LoadRoom(const std::string &mapText, const std::string &catalogText,
                 if (present && HasEdge(shape, dx[i], dy[i]) && HasEdge(other, -dx[i], -dy[i]))
                     mask |= 1 << i;
             }
+            int rawMask = mask;
             mask = shape == 0 ? NormalizeMask(mask) : 0;
             auto mat = materials.find(materialId);
             Require(mat != materials.end(), "Missing material: " + materialId);
-            const Json *sprite = nullptr;
+            std::vector<const Json *> matchedSprites;
+            const Json *fallbackSprite = nullptr;
             for (const auto &item : mat->second->Get("sprites").Items())
                 if (item.Get("shape").Integer() == shape)
                 {
                     if (item.Get("mask").Integer() == mask)
-                    {
-                        sprite = &item;
-                        break;
-                    }
-                    if (item.Get("mask").Integer() == 0)
-                        sprite = &item;
+                        matchedSprites.push_back(&item);
+                    else if (item.Get("mask").Integer() == 0 && !fallbackSprite)
+                        fallbackSprite = &item;
                 }
+            const Json *sprite = nullptr;
+            if (matchedSprites.size() == 1)
+                sprite = matchedSprites[0];
+            else if (matchedSprites.size() > 1)
+            {
+                std::vector<int> weights;
+                weights.reserve(matchedSprites.size());
+                for (const Json *candidate : matchedSprites)
+                    weights.push_back(candidate->Get("weight").Integer(1));
+                sprite = matchedSprites[PickWeightedIndex(CellHash(result.id, x, y, shape == 0 ? 0 : shape), weights)];
+            }
+            else
+                sprite = fallbackSprite;
             Require(sprite != nullptr, "Missing terrain sprite: " + materialId);
             Primitive p;
             p.sprite = ReadSprite(*sprite);
@@ -646,6 +706,29 @@ inline Room LoadRoom(const std::string &mapText, const std::string &catalogText,
                 p.uv.push_back(point);
             }
             result.primitives.push_back(std::move(p));
+            if (shape == 0 && mat->second->Get("autoRules").kind == Json::Kind::Array)
+            {
+                const auto &rules = mat->second->Get("autoRules").Items();
+                for (size_t r = 0; r < rules.size(); ++r)
+                {
+                    const auto &rule = rules[r];
+                    if (!rule.Get("enabled").Bool(true) || rule.Get("sprite").kind != Json::Kind::Object) continue;
+                    if (!MatchesPattern(rawMask, rule.Get("pattern").Text())) continue;
+                    double chance = rule.Get("chance").Number(1.0);
+                    if (chance < 1.0 && static_cast<double>(CellHash(result.id, x, y, 1000 + static_cast<int>(r)) % 10000u) / 10000.0 >= chance) continue;
+                    int ox = rule.Get("offsetX").Integer(0), oy = rule.Get("offsetY").Integer(0);
+                    Primitive deco;
+                    deco.sprite = ReadSprite(rule.Get("sprite"));
+                    deco.layer = layer == "foreground" ? 1 : -19;
+                    deco.color.a = static_cast<float>(std::clamp(rule.Get("alpha").Number(1.0), 0.0, 1.0));
+                    for (const auto &point : Polygon(0))
+                    {
+                        deco.points.push_back({(x + ox + point.x) * 16, (y + oy + point.y) * 16});
+                        deco.uv.push_back(point);
+                    }
+                    result.primitives.push_back(std::move(deco));
+                }
+            }
         }
     }
     std::set<std::string> objectIds;
@@ -700,5 +783,82 @@ inline Room LoadRoom(const std::string &mapText, const std::string &catalogText,
                          return a.layer < b.layer;
                      });
     return result;
+}
+
+struct PortalLink
+{
+    std::string sourceRoomId;
+    std::string sourcePortalId;
+    std::string targetRoomId;
+    std::string targetPortalId;
+};
+
+struct World
+{
+    std::vector<Room> rooms;
+    std::map<std::string, PortalLink> portalLinks;
+
+    const Room *FindRoom(const std::string &roomId) const
+    {
+        for (const auto &room : rooms)
+            if (room.id == roomId) return &room;
+        return nullptr;
+    }
+
+    const PortalLink *FindLinkedPortal(const std::string &portalObjectId) const
+    {
+        auto it = portalLinks.find(portalObjectId);
+        return it == portalLinks.end() ? nullptr : &it->second;
+    }
+};
+
+inline Room LoadRoom(const std::string &mapText, const std::string &catalogText, const std::string &selected = "")
+{
+    Json doc = JsonReader(mapText).Read();
+    Json cat = JsonReader(catalogText).Read();
+    return BuildRoomFromParsed(doc, cat, selected, true);
+}
+
+inline World LoadWorld(const std::string &mapText, const std::string &catalogText)
+{
+    World world;
+    Json doc = JsonReader(mapText).Read();
+    Json cat = JsonReader(catalogText).Read();
+    Require(doc.kind == Json::Kind::Object && cat.kind == Json::Kind::Object, "Expected map and catalog objects.");
+    const auto &rooms = doc.Get("rooms").Items();
+    Require(!rooms.empty() && rooms.size() <= 1024, "Invalid room count.");
+    std::map<std::string, std::string> objectRoom;
+    std::vector<std::pair<std::string, std::string>> pendingLinks;
+    world.rooms.reserve(rooms.size());
+    auto trim = [](std::string s) {
+        size_t a = s.find_first_not_of(" \t\r\n");
+        if (a == std::string::npos) return std::string();
+        size_t b = s.find_last_not_of(" \t\r\n");
+        return s.substr(a, b - a + 1);
+    };
+    for (const auto &item : rooms)
+    {
+        std::string roomId = item.Get("id").Text();
+        world.rooms.push_back(BuildRoomFromParsed(doc, cat, roomId, false));
+        for (const auto &object : item.Get("objects").Items())
+        {
+            std::string objectId = object.Get("id").Text();
+            objectRoom[objectId] = roomId;
+            for (const auto &prop : object.Get("properties").Items())
+                if (prop.Get("key").Text() == "targetPortalId")
+                {
+                    std::string target = trim(prop.Get("value").Text());
+                    if (!target.empty()) pendingLinks.emplace_back(objectId, target);
+                }
+        }
+    }
+    for (const auto &link : pendingLinks)
+    {
+        auto srcIt = objectRoom.find(link.first);
+        auto dstIt = objectRoom.find(link.second);
+        if (srcIt != objectRoom.end() && dstIt != objectRoom.end())
+            world.portalLinks[link.first] = PortalLink{srcIt->second, link.first, dstIt->second, link.second};
+    }
+    return world;
 }
 }

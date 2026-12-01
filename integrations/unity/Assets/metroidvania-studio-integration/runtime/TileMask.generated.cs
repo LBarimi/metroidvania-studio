@@ -98,5 +98,66 @@ namespace MetroidvaniaStudio.Integration
                 default: return false;
             }
         }
+
+        private static readonly int[] PatternBits = { NW, N, NE, W, -1, E, SW, S, SE };
+
+        /// <summary>Deterministic 32-bit FNV-1a hash shared across editor and engine importers.</summary>
+        public static uint CellHash(string roomId, int x, int y, int salt = 0)
+        {
+            unchecked
+            {
+                uint hash = 2166136261u;
+                if (!string.IsNullOrEmpty(roomId))
+                {
+                    for (int i = 0; i < roomId.Length; i++)
+                    {
+                        hash ^= (byte)(roomId[i] & 0xFF);
+                        hash *= 16777619u;
+                    }
+                }
+                hash ^= (uint)(x * 73856093);
+                hash *= 16777619u;
+                hash ^= (uint)(y * 19349663);
+                hash *= 16777619u;
+                hash ^= (uint)(salt * 83492791);
+                hash *= 16777619u;
+                return hash;
+            }
+        }
+
+        public static int PickWeightedIndex(uint hash, IReadOnlyList<int> weights)
+        {
+            if (weights == null || weights.Count <= 1) return 0;
+            long total = 0;
+            for (int i = 0; i < weights.Count; i++) total += weights[i] > 0 ? weights[i] : 1;
+            if (total <= 0) return 0;
+            long roll = hash % total;
+            long cursor = 0;
+            for (int i = 0; i < weights.Count; i++)
+            {
+                cursor += weights[i] > 0 ? weights[i] : 1;
+                if (roll < cursor) return i;
+            }
+            return weights.Count - 1;
+        }
+
+        /// <summary>
+        /// Matches a 9-character 3x3 pattern (NW,N,NE, W,C,E, SW,S,SE) against an 8-neighbor bitmask.
+        /// '1' requires a filled neighbor, '0' requires an empty neighbor, '?' or '.' matches anything.
+        /// </summary>
+        public static bool MatchesPattern(int rawMask, string pattern)
+        {
+            if (string.IsNullOrEmpty(pattern) || pattern.Length != 9) return false;
+            for (int i = 0; i < 9; i++)
+            {
+                char expected = pattern[i];
+                if (expected == '?' || expected == '.') continue;
+                if (expected != '1' && expected != '0') return false;
+                bool filled = PatternBits[i] < 0 ? true : (rawMask & PatternBits[i]) != 0;
+                if (expected == '1' && !filled) return false;
+                if (expected == '0' && filled) return false;
+            }
+            return true;
+        }
     }
 }

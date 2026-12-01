@@ -706,6 +706,35 @@ public sealed partial class EditorWorkspace
                     command.TryGetProperty("expectedGroups", out var groupsBefore) ? JsonSerializer.Deserialize<EditorPaletteGroup[]>(groupsBefore, Catalog.Json) : null);
                 CatalogRevision++; SetCatalogHealthNotice(null);
                 break;
+            case "objectDefinitionAdd":
+                var addedDef = JsonSerializer.Deserialize<ObjectData>(command.GetProperty("definition"), Catalog.Json)!;
+                string addedDefId = Catalog.AddObjectDefinition(addedDef);
+                CatalogRevision++; SetCatalogHealthNotice(null);
+                if (Canvas.Layer != (MapLayer)addedDef.layer) { Canvas.Layer = (MapLayer)addedDef.layer; Canvas.ActiveGroupId = ""; }
+                Canvas.ObjectDefinition = addedDefId;
+                Canvas.Tool = MetroidvaniaStudioTool.Placement;
+                Canvas.Deselect();
+                break;
+            case "objectDefinitionUpdate":
+                var updatedDef = JsonSerializer.Deserialize<ObjectData>(command.GetProperty("definition"), Catalog.Json);
+                string updatedDefId = S(command, "id");
+                Catalog.UpdateObjectDefinition(updatedDefId, updatedDef!, Session.Document.rooms,
+                    command.TryGetProperty("expectedObject", out var expectedDef) ? expectedDef : null);
+                CatalogRevision++; SetCatalogHealthNotice(null);
+                if (string.Equals(Canvas.ObjectDefinition, updatedDefId.Trim(), StringComparison.OrdinalIgnoreCase)
+                    && Catalog.Objects.TryGetValue(Canvas.ObjectDefinition, out var syncedDef)
+                    && !syncedDef.SupportsLayer(Canvas.Layer))
+                {
+                    Canvas.Layer = syncedDef.layer;
+                    Canvas.ActiveGroupId = "";
+                }
+                break;
+            case "objectDefinitionDelete":
+                string deletedDefId = Catalog.DeleteObjectDefinition(S(command, "id"), Session.Document.rooms);
+                CatalogRevision++; SetCatalogHealthNotice(null);
+                if (string.Equals(Canvas.ObjectDefinition, deletedDefId, StringComparison.OrdinalIgnoreCase))
+                    Canvas.ObjectDefinition = Catalog.Objects.Values.FirstOrDefault(o => o.SupportsLayer(Canvas.Layer))?.id ?? "";
+                break;
             case "selectRoom":
                 string selectedRoom = S(command, "id");
                 RequireRoom(selectedRoom);
@@ -772,10 +801,26 @@ public sealed partial class EditorWorkspace
                 int terrainSeed = I(command, "seed", Random.Shared.Next());
                 int? ladderCount = command.TryGetProperty("ladderCount", out var ladders) ? ladders.GetInt32() : null;
                 bool? terrainSlopes = command.TryGetProperty("tileSlopes", out var slopes) ? slopes.GetBoolean() : null;
+                bool randomizeBackgrounds = B(command, "generateBackgrounds", false);
                 Session.Execute("Randomize selected room tiles", document =>
                 {
-                    if (!MapTilemapGenerator.RandomizeSelected(document, terrainRooms, Catalog.Materials, terrainSeed, ladderCount, terrainSlopes))
+                    if (!MapTilemapGenerator.RandomizeSelected(document, terrainRooms, Catalog.Materials, terrainSeed, ladderCount, terrainSlopes, randomizeBackgrounds))
                         notice = "@roomRandomizeLadderFallback";
+                });
+                break;
+            case "roomSetBackground":
+                var bgRoomIds = Canvas.RoomEditor.SelectedIds;
+                if (bgRoomIds.Count == 0 && !string.IsNullOrEmpty(Canvas.ActiveRoomId))
+                    bgRoomIds = new HashSet<string>(StringComparer.Ordinal) { Canvas.ActiveRoomId };
+                if (bgRoomIds.Count == 0)
+                    throw new InvalidOperationException("@roomRandomizeNeedSelection");
+                string bgPreset = S(command, "preset", "");
+                Session.Execute("Set room background", document =>
+                {
+                    var targets = document.rooms.Where(room => bgRoomIds.Contains(room.id)).ToList();
+                    if (targets.Count == 0) throw new InvalidOperationException("@roomRandomizeNeedSelection");
+                    if (targets.Any(room => room.locked)) throw new InvalidOperationException("@roomRandomizeProtected");
+                    MapStylegroundPresets.ApplyPresetForRooms(document, targets, bgPreset);
                 });
                 break;
             case "roomDeleteSelected": Canvas.RoomEditor.DeleteSelected(); break;
@@ -859,7 +904,7 @@ public sealed partial class EditorWorkspace
                     MapMinimapGenerator.Populate(created, I(command, "roomCount"), Read<string[]>(command.GetProperty("chipIds")),
                         Read<string[]>(command.GetProperty("colors")), B(command, "automaticThemes"), seed, Catalog.Materials,
                         B(command, "generateTiles"), S(command, "tileTheme", "auto"), S(command, "tileDifficulty", "normal"),
-                        B(command, "tileSlopes", true));
+                        B(command, "tileSlopes", true), B(command, "generateBackgrounds", true));
                     MapDocumentStore.Serialize(created);
                 }
                 Session.New(created);
@@ -1259,12 +1304,19 @@ public sealed partial class EditorWorkspace
             room = candidate.Document.rooms.Single(r => r.id == id);
         }
         else { room.x = x; room.y = y; }
+        string previousName = room.name;
         room.locked = locked;
         if (command.TryGetProperty("name", out var name)) room.name = name.GetString();
         if (command.TryGetProperty("visible", out var visible)) room.visible = visible.GetBoolean();
         if (command.TryGetProperty("properties", out var props)) room.properties = Read<List<MapProperty>>(props);
+        if (!string.Equals(previousName, room.name, StringComparison.Ordinal))
+            MapStylegroundPresets.RenameRoomInFilters(candidate.Document, previousName, room.name);
         candidate.Document.Validate();
-        Session.Execute("Room properties", document => document.rooms = candidate.Document.rooms);
+        Session.Execute("Room properties", document =>
+        {
+            document.rooms = candidate.Document.rooms;
+            document.stylegrounds = candidate.Document.stylegrounds;
+        });
     }
     private void TransformObject(JsonElement command)
     {

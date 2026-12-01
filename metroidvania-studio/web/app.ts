@@ -4,6 +4,8 @@ import { PlayScreen } from './play-screen.js';
 import { renderPaletteGroups, paletteGroupName, expandPaletteGroup } from './palette-groups.js';
 import type { EditorPaletteGroup } from './types.js';
 import { openPaletteDialog } from './palette-dialog.js';
+import { openObjectDefinitionDialog } from './object-dialog.js';
+import { BACKDROP_PRESETS, detectRoomBackdropPreset, openStylegroundDialog } from './styleground-dialog.js';
 import { AssetImages } from './asset-images.js';
 import { pickMapFile, pickMapSave, fileHash, writeMapFile, downloadMap, canceledFileDialog } from './file-access.js';
 import type { MapFileHandle } from './file-access.js';
@@ -36,7 +38,7 @@ let clipboardScope: 'room' | 'content' = 'content';
 let inspectorSelectionKey = '';
 const roomTileSettings = {
   randomSeed: true, seed: '0', displayedSeed: rollSeed(), rolledSeed: undefined as number | undefined,
-  randomLadders: true, ladders: '0', slopes: undefined as boolean | undefined
+  randomLadders: true, ladders: '0', slopes: undefined as boolean | undefined, generateBackgrounds: false
 };
 let inspectorSelectionIds: string[] = [], inspectorSelectionVersion = 0, inspectorObjectVersion = 0;
 let inspectorObjectSource: MapObject[] | null = null;
@@ -46,7 +48,7 @@ let pendingStatusPoint: Point | null = null;
 const app = document.getElementById('app')!;
 app.className = 'app' + (standalone ? ' standalone-app' : '');
 // This template contains only application-owned markup. Project text is always assigned with textContent/value.
-app.innerHTML = `<header class="topbar"><div class="brand"><img class="brand-mark" src="studio-icon.svg" alt=""><span class="brand-text">Metroidvania Studio</span></div><div class="top-actions" id="file-actions"></div><div class="spacer"></div><div class="project-name" id="project-name"></div><span class="connection" id="connection"></span><select class="language" id="language" aria-label="Language"><option value="KR">한국어</option><option value="EN">English</option></select></header><nav class="tabbar" id="tabs"></nav><main class="workspace" id="workspace"><aside class="sidebar"><section class="section"><div class="section-title"><span data-label="rooms"></span><span class="count" id="room-count"></span><button id="add-room" class="icon">+</button></div><input id="room-search" class="room-search"><div class="room-list" id="room-list"></div></section><section class="section"><div class="section-title" data-label="tools"></div><div class="tool-grid" id="tools"></div></section><section class="section"><div class="section-title" data-label="layers"></div><div id="layers"></div><select id="group-select"></select><div class="row" id="group-actions"></div></section><section class="section"><div class="section-title"><span data-label="palette"></span><button id="add-palette" class="icon">+</button></div><div id="brush-options"></div><input id="palette-search" class="room-search"><div class="palette-list" id="palette"></div></section></aside><section class="content"><div class="view-toolbar" id="view-toolbar"></div><div class="canvas-wrap"><canvas class="map-canvas" id="map-canvas"></canvas><canvas class="mini-canvas" id="mini-canvas" hidden></canvas></div></section><aside class="inspector" id="inspector"></aside></main><footer class="statusbar"><span class="status-state" id="status-state"></span><span class="sync-status" id="status-export" aria-live="polite"></span><span id="status-coordinates"></span><span id="status-layer"></span><span id="status-room-sizes"></span><div class="spacer"></div><span id="status-camera"></span><span id="status-revision"></span></footer><div class="error-banner" id="toast" hidden role="status"></div>`;
+app.innerHTML = `<header class="topbar"><div class="brand"><img class="brand-mark" src="studio-icon.svg" alt=""><span class="brand-text">Metroidvania Studio</span></div><div class="top-actions" id="file-actions"></div><div class="spacer"></div><div class="project-name" id="project-name"></div><span class="connection" id="connection"></span><select class="language" id="language" aria-label="Language"><option value="KR">한국어</option><option value="EN">English</option></select></header><nav class="tabbar" id="tabs"></nav><main class="workspace" id="workspace"><aside class="sidebar"><section class="section"><div class="section-title"><span data-label="rooms"></span><span class="count" id="room-count"></span><button id="add-room" class="icon">+</button></div><input id="room-search" class="room-search"><div class="room-list" id="room-list"></div></section><section class="section"><div class="section-title" data-label="tools"></div><div class="tool-grid" id="tools"></div></section><section class="section"><div class="section-title" data-label="layers"></div><div id="layers"></div><select id="group-select"></select><div class="row" id="group-actions"></div><div class="group-tree" id="group-tree"></div></section><section class="section"><div class="section-title"><span data-label="palette"></span><button id="add-palette" class="icon">+</button></div><div id="brush-options"></div><input id="palette-search" class="room-search"><div class="palette-list" id="palette"></div></section></aside><section class="content"><div class="view-toolbar" id="view-toolbar"></div><div class="canvas-wrap"><canvas class="map-canvas" id="map-canvas"></canvas><canvas class="mini-canvas" id="mini-canvas" hidden></canvas></div></section><aside class="inspector" id="inspector"></aside></main><footer class="statusbar"><span class="status-state" id="status-state"></span><span class="sync-status" id="status-export" aria-live="polite"></span><span id="status-coordinates"></span><span id="status-layer"></span><span id="status-room-sizes"></span><div class="spacer"></div><span id="status-camera"></span><span id="status-revision"></span></footer><div class="error-banner" id="toast" hidden role="status"></div>`;
 function el<T extends HTMLElement = HTMLElement>(id: string): T { return document.getElementById(id) as T; }
 function text(tag: string, value: string, className = ''): HTMLElement { const node = document.createElement(tag); node.textContent = value; node.className = className; return node; }
 function button(label: string, action: () => void | Promise<unknown>, className = ''): HTMLButtonElement { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.className = className; b.addEventListener('click', () => { Promise.resolve().then(action).catch(error => toast(error)); }); return b; }
@@ -433,6 +435,9 @@ async function prepareGeneration(): Promise<void> {
     const config = showModal(locale.t('proceduralGeneration'), body => body.append(settings.form), async () => {
       const options = settings.read();
       await run('generateMinimap', { ...options, discard: discardChanges }, expected);
+      roomTileSettings.slopes = undefined;
+      roomTileSettings.generateBackgrounds = false;
+      roomTileSettings.rolledSeed = undefined;
       attachedFile = undefined;
       drawing.showGeneration(); mini.fit();
       fitGeneratedMap = viewMode !== 'map';
@@ -765,10 +770,12 @@ function panelKey(value: State): string {
   const rooms = value.document.rooms.map(room => [room.id, room.name, room.x, room.y, room.width, room.height,
     room.visible, room.locked, roomColor(room)]);
   const groups = value.document.layerGroups.map(group => [group.id, group.parentId, group.layer, group.name, group.visible, group.locked]);
+  const opacities = (value.document.properties || []).filter(p => p.key.startsWith('metroidvaniaStudio.groupOpacity.')).map(p => [p.key, p.value]);
   const selection = value.selection, panelSelection = [selection.roomIds, selection.roomId, selection.tool, selection.layer, selection.shape,
     selection.material, selection.brushSize, selection.filled, selection.objectDefinition, selection.groupId,
     selection.hiddenLayers, selection.lockedLayers];
-  return JSON.stringify([value.instanceId, value.catalogRevision, value.document.name, rooms, groups, panelSelection,
+  return JSON.stringify([value.instanceId, value.catalogRevision, value.document.name, rooms, groups, opacities,
+    (value.document.stylegrounds || []).length, panelSelection,
     value.file || '', value.dirty, value.canUndo, value.canRedo, roomSearch, paletteSearch, languageVersion]);
 }
 function queuePanels(): void {
@@ -827,8 +834,78 @@ function drawPanels(force = false): void {
   cameraTool.title = locale.t('gameCameraHelp'); tools.append(cameraTool);
   const layers = el('layers'); layers.replaceChildren(); LAYERS.forEach((name, index) => { const div = text('div', '', 'layer-row'), b = button(locale.enum('MapLayer', name, index), () => option({ layer: index, groupId: '', ...(!tileLayer(index) && index !== 6 ? { objectDefinition: state!.catalog.objects.find(o => o.layer === index || [4, 5].includes(o.layer) && [4, 5].includes(index))?.id || '' } : {}) }), 'layer-select'); b.classList.toggle('active', index === s.layer); div.append(b); if (index !== 6) { const visible = button('', () => option(() => { const hidden = state!.selection.hiddenLayers; return { hiddenLayers: hidden.includes(index) ? hidden.filter(layer => layer !== index) : [...hidden, index] }; }), 'icon ghost layer-visibility'); const shown = !s.hiddenLayers.includes(index), eye = document.createElement('img'); eye.src = shown ? 'layer-eye-open.svg' : 'layer-eye-closed.svg'; eye.alt = ''; eye.draggable = false; eye.setAttribute('aria-hidden', 'true'); visible.append(eye); visible.title = locale.enum('MapLayer', name, index) + ' · ' + locale.t('visible'); visible.setAttribute('aria-label', visible.title); visible.setAttribute('aria-pressed', String(shown)); const locked = button(s.lockedLayers.includes(index) ? '▣' : '▫', () => option(() => { const locked = state!.selection.lockedLayers; return { lockedLayers: locked.includes(index) ? locked.filter(layer => layer !== index) : [...locked, index] }; }), 'icon ghost'); locked.title = locale.t('locked'); div.append(visible, locked); } layers.append(div); });
   const groupSelect = el<HTMLSelectElement>('group-select'); const group = select([['', locale.t('ungrouped')], ...state.document.layerGroups.filter(g => g.layer === s.layer).map(g => [g.id, (g.locked ? '▣ ' : '') + (!g.visible ? '○ ' : '') + g.name] as [string, string])], s.groupId); groupSelect.replaceChildren(...group.children); groupSelect.value = s.groupId;
-  const groupActions = el('group-actions'); groupActions.replaceChildren(button('+ ' + locale.t('group'), addGroup)); const selectedGroup = state.document.layerGroups.find(g => g.id === s.groupId); if (selectedGroup) for (const key of ['visible', 'locked'] as const) groupActions.append(button(locale.t(key), () => run('documentProperties', () => ({ layerGroups: state!.document.layerGroups.map(group => group.id === selectedGroup.id ? { ...group, [key]: !group[key] } : group) })), selectedGroup[key] ? 'active' : ''));
+  const groupActions = el('group-actions');
+  const styleBtn = button(locale.t('stylegrounds') + (state.document.stylegrounds.length ? ` (${state.document.stylegrounds.length})` : ''), () => openStylegroundDialog(state!, locale, run, () => { drawPanels(true); renderInspector(true); }, expectedAt(state!)));
+  styleBtn.id = 'stylegrounds-button';
+  groupActions.replaceChildren(button('+ ' + locale.t('group'), addGroup), styleBtn);
+  const selectedGroup = state.document.layerGroups.find(g => g.id === s.groupId);
+  if (selectedGroup) for (const key of ['visible', 'locked'] as const) groupActions.append(button(locale.t(key), () => run('documentProperties', () => ({ layerGroups: state!.document.layerGroups.map(group => group.id === selectedGroup.id ? { ...group, [key]: !group[key] } : group) })), selectedGroup[key] ? 'active' : ''));
+  renderGroupTree(state);
   drawPalette(); drawStatus(); renderInspector();
+}
+function renderGroupTree(snapshot: State): void {
+  const tree = el('group-tree');
+  tree.replaceChildren();
+  const s = snapshot.selection;
+  if (s.layer === 6) return;
+  const layerGroups = snapshot.document.layerGroups.filter(g => g.layer === s.layer);
+  if (!layerGroups.length) return;
+  const childrenByParent = new Map<string, typeof layerGroups>();
+  for (const g of layerGroups) {
+    const parent = layerGroups.some(p => p.id === g.parentId) ? g.parentId : '';
+    let bucket = childrenByParent.get(parent);
+    if (!bucket) { bucket = []; childrenByParent.set(parent, bucket); }
+    bucket.push(g);
+  }
+  const opacityPrefix = 'metroidvaniaStudio.groupOpacity.';
+  const props = propObject(snapshot.document.properties);
+  const visit = (parentId: string, depth: number) => {
+    for (const g of childrenByParent.get(parentId) || []) {
+      const item = text('div', '', 'group-tree-row' + (g.id === s.groupId ? ' active' : ''));
+      item.style.paddingLeft = `${Math.min(depth, 5) * 12}px`;
+      const pick = button((depth > 0 ? '└ ' : '') + g.name, () => option({ groupId: g.id === s.groupId ? '' : g.id }), 'ghost group-tree-select');
+      const vis = button(g.visible ? '●' : '○', () => run('documentProperties', () => ({
+        layerGroups: state!.document.layerGroups.map(entry => entry.id === g.id ? { ...entry, visible: !entry.visible } : entry)
+      })), 'icon ghost');
+      vis.title = locale.t('visible');
+      const lock = button(g.locked ? '▣' : '▫', () => run('documentProperties', () => ({
+        layerGroups: state!.document.layerGroups.map(entry => entry.id === g.id ? { ...entry, locked: !entry.locked } : entry)
+      })), 'icon ghost');
+      lock.title = locale.t('locked');
+      const del = button('×', () => run('documentProperties', () => {
+        const removed = state!.document.layerGroups.find(entry => entry.id === g.id);
+        const nextParent = removed?.parentId || '';
+        const nextGroups = state!.document.layerGroups
+          .filter(entry => entry.id !== g.id)
+          .map(entry => entry.parentId === g.id ? { ...entry, parentId: nextParent } : entry);
+        const nextProps = state!.document.properties.filter(p => p.key !== opacityPrefix + g.id);
+        return { layerGroups: nextGroups, properties: nextProps };
+      }), 'icon ghost danger');
+      del.title = locale.t('delete');
+      item.append(pick, vis, lock, del);
+      tree.append(item);
+      if (g.id === s.groupId) {
+        const currentOpacity = Math.max(0.05, Math.min(1, Number(props[opacityPrefix + g.id] ?? '1') || 1));
+        const slider = document.createElement('input');
+        slider.type = 'range'; slider.min = '10'; slider.max = '100'; slider.step = '5';
+        slider.value = String(Math.round(currentOpacity * 100));
+        slider.title = locale.t('groupOpacity');
+        const valueLabel = text('small', slider.value + '%');
+        slider.oninput = () => { valueLabel.textContent = slider.value + '%'; };
+        slider.onchange = () => {
+          const opacityValue = (Number(slider.value) / 100).toFixed(2);
+          void run('documentProperties', () => ({
+            properties: [...state!.document.properties.filter(p => p.key !== opacityPrefix + g.id), { key: opacityPrefix + g.id, value: opacityValue }]
+          })).catch(error => toast(error));
+        };
+        const opacityRow = text('div', '', 'group-opacity-row');
+        opacityRow.append(text('small', locale.t('groupOpacity')), slider, valueLabel);
+        tree.append(opacityRow);
+      }
+      visit(g.id, depth + 1);
+    }
+  };
+  visit('', 0);
 }
 function drawPalette(): void {
   if (!state) return;
@@ -857,7 +934,23 @@ function drawPalette(): void {
       groupSettings: editPaletteGroup, report: toast
     });
   } else {
-    for (const def of [...state.catalog.objects].sort((a, b) => { const order = ['Spawn', 'Portal', 'InvisibleWall', 'Path', 'Respawn']; return (order.includes(a.id) ? order.indexOf(a.id) : 99) - (order.includes(b.id) ? order.indexOf(b.id) : 99); }).filter(d => !(d.name === d.id && ['Marker', 'Object'].includes(d.id)) && (d.layer === s.layer || [4, 5].includes(s.layer) && [4, 5].includes(d.layer)) && definitionName(d).toLowerCase().includes(paletteSearch.trim().toLowerCase()))) { const b = button('', () => option({ objectDefinition: def.id, tool: 1 }), 'palette-item'); b.classList.toggle('active', definitionKey(def.id) === definitionKey(s.objectDefinition)); b.append(thumbnail(def.sprite, colorCss(def.color)), text('span', definitionName(def))); palette.append(b); }
+    if (s.layer !== 6) {
+      const addEntity = button('+ ' + locale.t('entityAdd'), () => openObjectDefinitionDialog(null, s.layer, locale, run, () => { drawPanels(true); renderInspector(true); }));
+      addEntity.id = 'add-object-def';
+      addEntity.title = locale.t('entityAddTitle');
+      options.append(addEntity);
+    }
+    for (const def of [...state.catalog.objects].sort((a, b) => { const order = ['Spawn', 'Portal', 'InvisibleWall', 'Path', 'Respawn']; return (order.includes(a.id) ? order.indexOf(a.id) : 99) - (order.includes(b.id) ? order.indexOf(b.id) : 99); }).filter(d => !(d.name === d.id && ['Marker', 'Object'].includes(d.id)) && (d.layer === s.layer || [4, 5].includes(s.layer) && [4, 5].includes(d.layer)) && definitionName(d).toLowerCase().includes(paletteSearch.trim().toLowerCase()))) {
+      const wrap = text('div', '', 'palette-entry');
+      const b = button('', () => option({ objectDefinition: def.id, tool: 1 }), 'palette-item');
+      b.classList.toggle('active', definitionKey(def.id) === definitionKey(s.objectDefinition));
+      b.append(thumbnail(def.sprite, colorCss(def.color)), text('span', definitionName(def)));
+      const gear = button('…', () => openObjectDefinitionDialog(def, def.layer, locale, run, () => { drawPanels(true); renderInspector(true); }), 'icon ghost palette-settings');
+      gear.title = locale.t('entityEditTitle');
+      gear.setAttribute('aria-label', definitionName(def) + ' · ' + locale.t('entityEditTitle'));
+      wrap.append(b, gear);
+      palette.append(wrap);
+    }
   }
   if (!palette.childElementCount) palette.append(text('div', locale.t(paletteSearch.trim() ? 'paletteNoMatches' : 'noMaterials'), 'empty'));
 }
@@ -1002,7 +1095,7 @@ function renderInspector(force = false): void {
     selection.material, selection.brushSize, selection.filled, selection.objectDefinition, selection.groupId,
     selection.hiddenLayers, selection.lockedLayers, selection.area, selection.nodes, inspectorSelectionVersion];
   const tileSlopes = roomTileSettings.slopes ?? mapUsesGeneratedSlopes(state);
-  const key = JSON.stringify([state.instanceId, state.catalogRevision, inspectorSelection, contentKey, state.camera.referenceWidth, state.camera.referenceHeight, tileSlopes, languageVersion]); if (!force && lastInspectorKey === key) return; lastInspectorKey = key;
+  const key = JSON.stringify([state.instanceId, state.catalogRevision, inspectorSelection, contentKey, state.document.stylegrounds, state.camera.referenceWidth, state.camera.referenceHeight, tileSlopes, roomTileSettings.generateBackgrounds, languageVersion]); if (!force && lastInspectorKey === key) return; lastInspectorKey = key;
   inspector.replaceChildren(); const heading = text('div', '', 'inspector-heading'); heading.append(text('strong', locale.t('inspector')), button('×', () => { inspectorHidden = true; updateView(); }, 'ghost icon')); inspector.append(heading);
   if (!room) { inspector.append(text('div', locale.t('noSelection'), 'empty')); return; }
   const expectation = expectedAt(state); if (selected.length) objectInspector(inspector, selected, expectation); else roomInspector(inspector, expectation);
@@ -1010,6 +1103,7 @@ function renderInspector(force = false): void {
   // an unrelated compact tile edit cannot leave otherwise valid actions stale.
   if (state.selection.area) { const area = state.selection.area; const summary = section(locale.t('selectionSummary')); summary.id = 'selection-summary'; summary.append(text('div', `${area.width} × ${area.height} · ${locale.enum('MapLayer', LAYERS[state.selection.layer], state.selection.layer)}`), text('p', locale.t('selectionHelp').replace('{0}', commandModifier))); inspector.append(summary); }
   const actions = section(locale.t(!state.selection.area && !selected.length ? 'roomActions' : 'selectionActions')); actions.dataset.scope = !state.selection.area && !selected.length ? 'room' : 'content';
+  if (actions.dataset.scope === 'room') inspector.append(roomBackgroundSection(state, room));
   if (state.selection.roomIds.length > 1) actions.append(roomRestructureButton('merge', 'room-merge-selection'));
   if (state.selection.area && state.selection.tool === 2) actions.append(roomRestructureButton('split', 'room-split-selection'));
   actions.append(row(button(locale.t('copy'), () => editSelection('copy', {}, true)), button(locale.t('paste'), () => editSelection('paste', {}, true))),
@@ -1021,6 +1115,66 @@ function renderInspector(force = false): void {
   // rather than retaining the revision from the last inspector render.
   actions.append(button(locale.t('clearLayer'), () => confirmRun(locale.t('confirmClearLayer'), 'clearLayer'), 'danger'), button(locale.t('clearObjects'), () => confirmRun(locale.t('confirmClearObjects'), 'clearObjects'), 'danger')); inspector.append(actions);
   if (actions.dataset.scope === 'room') inspector.append(roomTileRegeneration(state, tileSlopes));
+}
+function roomBackgroundSection(snapshot: State, room: Room): HTMLElement {
+  const panel = section(locale.t('roomBackgroundSection'));
+  panel.id = 'room-background-section';
+  const targetRooms = snapshot.document.rooms.filter(r =>
+    snapshot.selection.roomIds.includes(r.id) || r.id === room.id
+  );
+  const lockedTarget = targetRooms.some(r => r.locked);
+  const detected = targetRooms.map(r => detectRoomBackdropPreset(snapshot.document.stylegrounds || [], r));
+  const currentPreset = detected.length && detected.every(v => v === detected[0]) ? detected[0] : null;
+  const grid = text('div', '', 'room-bg-grid');
+  const cards: HTMLButtonElement[] = [];
+  let busy = false;
+  const applyPreset = async (presetId: string) => {
+    if (!state || busy || lockedTarget) return;
+    busy = true;
+    for (const c of cards) c.disabled = true;
+    try {
+      await run('roomSetBackground', { preset: presetId }, expectedAt(state));
+      drawPanels(true);
+      renderInspector(true);
+    } catch (error) {
+      toast(error);
+    } finally {
+      busy = false;
+      for (const c of cards) c.disabled = lockedTarget;
+    }
+  };
+  for (const preset of BACKDROP_PRESETS) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'room-bg-card' + (currentPreset === preset.id ? ' active' : '');
+    card.id = 'room-bg-' + preset.id;
+    card.title = locale.t('roomBackgroundHint');
+    card.disabled = lockedTarget;
+    const img = document.createElement('img');
+    img.src = '/api/asset?path=' + encodeURIComponent(preset.preview);
+    img.alt = locale.t(preset.labelKey);
+    img.loading = 'lazy';
+    card.append(img, text('span', locale.t(preset.labelKey)));
+    card.addEventListener('click', () => void applyPreset(preset.id));
+    cards.push(card);
+    grid.append(card);
+  }
+  const noneCard = document.createElement('button');
+  noneCard.type = 'button';
+  noneCard.className = 'room-bg-card room-bg-none' + (currentPreset === '' ? ' active' : '');
+  noneCard.id = 'room-bg-none';
+  noneCard.disabled = lockedTarget;
+  noneCard.append(text('span', locale.t('roomBackgroundNone')));
+  noneCard.addEventListener('click', () => void applyPreset(''));
+  cards.push(noneCard);
+  grid.append(noneCard);
+  const customize = button(locale.t('roomBackgroundCustomize'), () => {
+    if (!state) return;
+    openStylegroundDialog(state, locale, run, () => { drawPanels(true); renderInspector(true); }, expectedAt(state));
+  }, 'ghost');
+  customize.id = 'room-bg-customize';
+  panel.append(grid, customize);
+  return panel;
 }
 function roomTileRegeneration(snapshot: State, tileSlopes: boolean): HTMLElement {
   const panel = section(locale.t('roomRandomizeSection'));
@@ -1065,14 +1219,16 @@ function roomTileRegeneration(snapshot: State, tileSlopes: boolean): HTMLElement
   const ladders = field('ladders', 'randomLadders', locale.t('roomRandomizeLadderCount'));
   const [slopeLabel, slopes] = check(locale.t('generationSlopes'), tileSlopes, checked => { settings.slopes = checked; });
   slopes.id = 'room-tile-slopes';
+  const [bgLabel, bgCheck] = check(locale.t('generationBackgrounds'), settings.generateBackgrounds, checked => { settings.generateBackgrounds = checked; });
+  bgCheck.id = 'room-tile-backgrounds';
   const { selection } = snapshot;
   const targets = new Set(selection.roomIds);
   const blocked = !targets.size || selection.hiddenLayers.includes(0) || selection.lockedLayers.includes(0)
     || snapshot.document.rooms.some(room => targets.has(room.id) && (room.locked || !room.visible));
   const randomize = button(locale.t('roomRandomizeTiles'), async () => {
     if (randomize.disabled || !state) return;
-    const values: { seed: number; ladderCount?: number; tileSlopes: boolean } = {
-      seed: seed.valueAsNumber, tileSlopes: slopes.checked
+    const values: { seed: number; ladderCount?: number; tileSlopes: boolean; generateBackgrounds: boolean } = {
+      seed: seed.valueAsNumber, tileSlopes: slopes.checked, generateBackgrounds: bgCheck.checked
     };
     if (!settings.randomLadders) {
       const count = ladders.valueAsNumber;
@@ -1102,7 +1258,7 @@ function roomTileRegeneration(snapshot: State, tileSlopes: boolean): HTMLElement
   randomize.id = 'room-randomize-tiles';
   randomize.disabled = blocked;
   randomize.title = locale.t(blocked && targets.size ? 'roomRandomizeProtected' : 'roomRandomizeHint');
-  panel.append(fields, slopeLabel, randomize);
+  panel.append(fields, slopeLabel, bgLabel, randomize);
   return panel;
 }
 async function fitRoomToResolution(id: string): Promise<void> {
@@ -1191,6 +1347,7 @@ function objectInspector(inspector: HTMLElement, selected: MapObject[], expectat
     };
     const value = fieldValue(object), mixed = selected.some(o => fieldValue(o) !== value);
     let input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+    let fieldExtra: HTMLElement | null = null;
     if (field?.kind === 3) {
       const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.checked = value.trim().toLowerCase() === 'true'; checkbox.indeterminate = mixed;
       checkbox.addEventListener('change', () => checkbox.indeterminate = false); input = checkbox;
@@ -1201,10 +1358,65 @@ function objectInspector(inspector: HTMLElement, selected: MapObject[], expectat
       const choices = field.choices.map(value => [value, builtinEvent && value === 'None' ? locale.t('builtin.event.None') : value] as [string, string]);
       if (value && !field.choices.includes(value)) choices.unshift([value, locale.format(builtinEvent ? 'legacyEvent' : 'legacyValue', value)]);
       if (mixed) choices.unshift(['', locale.t('mixed')]); input = select(choices, mixed ? '' : value);
+    } else if (field?.kind === 7) {
+      const defMap = new Map(state!.catalog.objects.map(d => [definitionKey(d.id), d]));
+      const candidates: [string, string][] = [['', locale.t('entityRefNone')]];
+      const allIds = new Set<string>();
+      for (const candidateRoom of state!.document.rooms) {
+        for (const candidate of candidateRoom.objects) {
+          allIds.add(candidate.id);
+          if (selected.length === 1 && candidate.id === object.id && value !== candidate.id) continue;
+          const candidateDef = defMap.get(definitionKey(candidate.definition));
+          const desc = candidate.properties.find(p => p.key === 'desc')?.value.trim();
+          const summary = `[${candidateRoom.name}] ${candidateDef ? definitionName(candidateDef) : candidate.definition} #${candidate.id}${desc ? ' · ' + desc.slice(0, 20) : ''}`;
+          candidates.push([candidate.id, summary]);
+        }
+      }
+      if (value && !allIds.has(value)) candidates.unshift([value, locale.format('entityRefMissing', value)]);
+      const mixedSentinel = '__mixed__';
+      if (mixed) candidates.unshift([mixedSentinel, locale.t('mixed')]);
+      const sel = select(candidates, mixed ? mixedSentinel : value);
+      if (mixed) {
+        const firstOpt = sel.options[0];
+        if (firstOpt) firstOpt.disabled = true;
+      }
+      input = sel;
+    } else if (field?.kind === 4) {
+      const hex = document.createElement('input'); hex.value = mixed ? '' : value; if (mixed) hex.placeholder = locale.t('mixed');
+      const picker = document.createElement('input'); picker.type = 'color';
+      picker.value = /^#[0-9a-f]{6}/i.test(value) ? value.slice(0, 7) : '#ffffff';
+      hex.addEventListener('input', () => { if (/^#[0-9a-f]{6}/i.test(hex.value.trim())) picker.value = hex.value.trim().slice(0, 7); });
+      const syncPicker = () => {
+        const cur = hex.value.trim(), alpha = /^#[0-9a-f]{8}$/i.test(cur) ? cur.slice(7) : '';
+        hex.value = picker.value.toUpperCase() + alpha;
+        hex.dispatchEvent(new Event('input'));
+      };
+      picker.addEventListener('input', syncPicker); picker.addEventListener('change', syncPicker);
+      const wrap = text('div', '', 'room-color-inputs'); wrap.append(hex, picker);
+      input = hex; fieldExtra = wrap;
+    } else if (field?.kind === 8) {
+      const hidden = document.createElement('input'); hidden.value = mixed ? '' : value; hidden.hidden = true;
+      const parts = (!mixed && value.trim()) ? value.split(',') : [];
+      const px = document.createElement('input'); px.type = 'number'; px.step = '.25'; px.value = parts[0]?.trim() ?? ''; px.placeholder = mixed ? locale.t('mixed') : 'X';
+      const py = document.createElement('input'); py.type = 'number'; py.step = '.25'; py.value = parts[1]?.trim() ?? ''; py.placeholder = mixed ? locale.t('mixed') : 'Y';
+      const syncPoint = () => {
+        const xStr = px.value.trim(), yStr = py.value.trim();
+        hidden.value = (!xStr && !yStr) ? '' : `${xStr || '0'},${yStr || '0'}`;
+        hidden.dataset.modified = 'true';
+      };
+      px.addEventListener('input', syncPoint); px.addEventListener('change', syncPoint);
+      py.addEventListener('input', syncPoint); py.addEventListener('change', syncPoint);
+      const wrap = text('div', '', 'row'); wrap.append(px, py, hidden);
+      input = hidden; fieldExtra = wrap;
+    } else if (field?.kind === 1 || field?.kind === 2) {
+      const num = document.createElement('input'); num.type = 'number'; num.step = field.kind === 1 ? '1' : 'any';
+      if (Number.isFinite(field.min) && Math.abs(field.min) < 1e300) num.min = String(field.min);
+      if (Number.isFinite(field.max) && Math.abs(field.max) < 1e300) num.max = String(field.max);
+      num.value = mixed ? '' : value; if (mixed) num.placeholder = locale.t('mixed'); input = num;
     } else { input = document.createElement('input'); input.value = mixed ? '' : value; if (mixed) input.placeholder = locale.t('mixed'); }
     input.dataset.property = key; input.dataset.modified = 'false';
     input.addEventListener('input', () => input.dataset.modified = 'true'); input.addEventListener('change', () => input.dataset.modified = 'true');
-    label.append(input); content.append(label); fieldInputs.set(key, input);
+    label.append(fieldExtra || input); content.append(label); fieldInputs.set(key, input);
   }
   content.append(button(locale.t('applyProperties'), async () => {
     const edits = Object.fromEntries([...fieldInputs].filter(([, input]) => input.dataset.modified === 'true').map(([key, input]) =>
@@ -1264,6 +1476,11 @@ function renderStatus(point: Point): void {
 function stateChanged(): void {
   const previous = state;
   state = api.state; if (!state) return;
+  if (previous && (previous.instanceId !== state.instanceId || previous.file !== state.file || previous.browserFileId !== state.browserFileId)) {
+    roomTileSettings.slopes = undefined;
+    roomTileSettings.generateBackgrounds = false;
+    roomTileSettings.rolledSeed = undefined;
+  }
   if (previous?.instanceId !== state.instanceId || previous.catalogRevision !== state.catalogRevision) refreshPresetLists();
   updateDrawingControls();
   if (attachedFile && (attachedFile.instanceId !== state.instanceId || attachedFile.id !== state.browserFileId)) attachedFile = undefined;

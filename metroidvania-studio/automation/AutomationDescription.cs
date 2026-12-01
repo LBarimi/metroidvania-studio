@@ -79,6 +79,25 @@ public static partial class AutomationEngine
         Add("object.update", "Change the explicit object's transform, definition, group, nodes, or custom properties.", new[] { "roomId", "objectId" },
             ObjectFields().Concat(new (string Name, JsonNode Schema)[] { ("objectId", String()) }).ToArray());
         Add("object.delete", "Delete the explicit object in its room.", new[] { "roomId", "objectId" }, ("roomId", String()), ("objectId", String()));
+        (string Name, JsonNode Schema)[] StylegroundFields() => new (string Name, JsonNode Schema)[]
+        {
+            ("name", String()), ("type", Enum("parallax", "folder", "solid", "effect")),
+            ("layer", Enum("backgroundDecals", "foregroundDecals")), ("texture", new JsonObject { ["type"] = "string", ["maxLength"] = 256 }),
+            ("scrollX", Number()), ("scrollY", Number()),
+            ("alpha", new JsonObject { ["type"] = "number", ["minimum"] = 0, ["maximum"] = 1, ["default"] = 1 }),
+            ("loopX", Bool(true)), ("loopY", Bool(false)), ("visible", Bool(true)),
+            ("roomFilter", new JsonObject { ["type"] = "string", ["maxLength"] = 256 }),
+            ("parentId", new JsonObject { ["type"] = "string", ["maxLength"] = 256 }),
+            ("properties", Properties())
+        };
+        Add("styleground.add", "Add a parallax backdrop or styleground layer to the map.", Array.Empty<string>(),
+            StylegroundFields().Concat(new (string Name, JsonNode Schema)[] { ("id", String()) }).ToArray());
+        Add("styleground.update", "Update an existing styleground layer's texture, scroll, visibility, room filter, or properties.", new[] { "stylegroundId" },
+            StylegroundFields().Concat(new (string Name, JsonNode Schema)[] { ("stylegroundId", String()) }).ToArray());
+        Add("styleground.delete", "Delete a styleground layer by ID.", new[] { "stylegroundId" }, ("stylegroundId", String()));
+        Add("styleground.preset", "Apply a bundled biome parallax backdrop preset (or empty string to clear) to specified roomIds or all rooms.", new[] { "preset" },
+            ("preset", Enum("", "grassland", "ancient-ruins", "ice-cavern", "volcanic", "rock")),
+            ("roomIds", new JsonObject { ["type"] = "array", ["minItems"] = 1, ["maxItems"] = MapDocument.MaximumRoomCount, ["items"] = String() }));
         Add("properties.set", "Merge custom string properties; null removes a key. Omit roomId for document properties.", new[] { "values" },
             ("roomId", String()), ("values", Properties()));
         Add("document.update", "Rename the map document.", new[] { "name" }, ("name", String()));
@@ -99,7 +118,7 @@ public static partial class AutomationEngine
         return JsonSerializer.SerializeToElement(new JsonObject
         {
             ["apiVersion"] = ApiVersion, ["formatVersion"] = MapDocument.CurrentFormatVersion,
-            ["capabilities"] = new JsonArray("atomic-batch", "explicit-identities", "indexed-tiles", "room-layout", "objects", "custom-properties", "camera", "minimap-query", "minimap-placement", "bounded-tile-query", "cancellation"),
+            ["capabilities"] = new JsonArray("atomic-batch", "explicit-identities", "indexed-tiles", "room-layout", "objects", "stylegrounds", "custom-properties", "camera", "minimap-query", "minimap-placement", "bounded-tile-query", "cancellation"),
             ["limits"] = new JsonObject { ["operations"] = MaximumOperations, ["visitedCells"] = MaximumCellVisits,
                 ["workUnits"] = MaximumWorkUnits, ["requestBytes"] = MaximumRequestBytes, ["documentBytes"] = MaximumDocumentBytes,
                 ["queryCells"] = MaximumQueryCells, ["roomCount"] = MapDocument.MaximumRoomCount, ["roomDimension"] = MapDocument.MaximumRoomDimension,

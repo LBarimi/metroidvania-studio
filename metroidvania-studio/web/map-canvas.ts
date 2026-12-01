@@ -1,11 +1,12 @@
 import { GameCamera } from './game-camera.js';
 import { generationProgress } from './minimap-generation.js';
 import { LiveRoomSizes, TileByteCounter } from './live-room-sizes.js';
-import { defaultTile } from './tileset-preview.js';
+import { defaultTile, cellHash, pickWeightedIndex, matchesAutoRulePattern } from './tileset-preview.js';
 import { AssetImages } from './asset-images.js';
 import { resolveRoomGroupMove } from './room-layout.js';
+import { matchesRoomFilter } from './styleground-dialog.js';
 import { activeRoom, colorCss, tileLayer, isTraversalMaterial, MAX_BRUSH_SIZE, roomOpacity } from './types.js';
-import type { State, Room, Cell, MapObject, Point, Rect, SpriteRect, Command, CommandExpectation, CameraProfile, Definition, Color } from './types.js';
+import type { State, Room, Cell, MapObject, Point, Rect, SpriteRect, AutoLayerRuleData, Command, CommandExpectation, CameraProfile, Definition, Color } from './types.js';
 
 type TileCellKey = number | string;
 interface TileGesture {
@@ -58,15 +59,38 @@ interface LayerIndex {
 interface ObjectRenderEntry { object: MapObject; left: number; bottom: number; right: number; top: number; order: number }
 interface ObjectLayerIndex { entries: ObjectRenderEntry[]; chunks: Map<string, ObjectRenderEntry[]>; spanning: ObjectRenderEntry[] }
 interface ObjectPathIndex { nodes: Map<string, number[]>; segments: Map<string, number[]>; spanningSegments: number[] }
+interface AutoRuleEntry { rule: AutoLayerRuleData; index: number }
+interface CompiledStyleground {
+  layer: number;
+  texture: string;
+  color: string;
+  scrollX: number;
+  scrollY: number;
+  offX: number;
+  offY: number;
+  alpha: number;
+  loopX: boolean;
+  loopY: boolean;
+  flipX: boolean;
+  flipY: boolean;
+  filters: string[];
+}
+interface ObjectRefSource { room: Room; object: MapObject; defKey: string; refIds: string[]; portalTarget: string }
 interface MaterialRenderInfo {
   color: string;
   rgba: [number, number, number, number];
   themeId: string;
   themeColor: string;
   solidMasks: Map<number, SpriteRect>;
+  solidMaskVariants: Map<number, SpriteRect[]>;
+  solidMaskWeights: Map<number, number[]>;
   strictShapes: Map<number, SpriteRect>;
+  shapeVariants: Map<number, SpriteRect[]>;
+  shapeWeights: Map<number, number[]>;
   fallbackShapes: Map<number, SpriteRect>;
   nativeShapes: Set<number>;
+  autoRules: AutoRuleEntry[];
+  maxRuleOffset: number;
 }
 interface OverlayIndex {
   source: TileGesture | null;
@@ -175,6 +199,11 @@ export class MapCanvas {
   private gesture: Gesture | null = null;
   private images = new AssetImages();
   private imageChanged = () => { this.clearExactTileChunks(); this.previewRevision++; this.requestDraw(); };
+  private stylegroundImageChanged = () => { this.previewRevision++; this.requestDraw(); };
+  private compiledStylegrounds = new Map<number, CompiledStyleground[]>();
+  private refKeysByDef = new Map<string, string[]>();
+  private objectRefSources: ObjectRefSource[] = [];
+  private maxAutoRuleOffset = 0;
   private occupancy = new Map<string, LayerIndex>();
   private objectLayers = new Map<string, Map<number, ObjectLayerIndex>>();
   private objectById = new Map<string, { roomId: string; entry: ObjectRenderEntry }>();
@@ -182,6 +211,8 @@ export class MapCanvas {
   private objectPaths = new WeakMap<MapObject, ObjectPathIndex>();
   private groupById = new Map<string, State['document']['layerGroups'][number]>();
   private groupVisibility = new Map<string, boolean>();
+  private groupOpacityCache = new Map<string, number>();
+  private groupOpacityProps = new Map<string, number>();
   private materials = new Map<string, MaterialRenderInfo>();
   private definitions = new Map<string, Definition>();
   private definitionColors = new Map<string, string>();
@@ -348,38 +379,81 @@ export class MapCanvas {
   }
   private rebuildCatalog(state: State): void {
     this.clearExactTileChunks();
-    this.materials.clear(); this.definitions.clear(); this.definitionColors.clear();
+    this.materials.clear(); this.definitions.clear(); this.definitionColors.clear(); this.refKeysByDef.clear();
+    this.maxAutoRuleOffset = 0;
     this.images.setCatalog(state.instanceId, state.catalogRevision, [
-      ...state.catalog.materials.flatMap(material => material.sprites.map(sprite => sprite.asset)),
-      ...state.catalog.objects.flatMap(definition => definition.sprite ? [definition.sprite.asset] : [])]);
+      ...state.catalog.materials.flatMap(material => [
+        ...material.sprites.map(sprite => sprite.asset),
+        ...((material.autoRules || []).map(rule => rule.sprite?.asset).filter((a): a is string => !!a))
+      ]),
+      ...state.catalog.objects.flatMap(definition => definition.sprite ? [definition.sprite.asset] : []),
+      ...(state.document.stylegrounds || []).map(style => style.texture).filter(Boolean)]);
     for (const material of state.catalog.materials) {
-      const solidMasks = new Map<number, SpriteRect>(), strictShapes = new Map<number, SpriteRect>(), fallbackShapes = new Map<number, SpriteRect>();
+      const solidMasks = new Map<number, SpriteRect>(), solidMaskVariants = new Map<number, SpriteRect[]>(), solidMaskWeights = new Map<number, number[]>();
+      const strictShapes = new Map<number, SpriteRect>(), shapeVariants = new Map<number, SpriteRect[]>(), shapeWeights = new Map<number, number[]>(), fallbackShapes = new Map<number, SpriteRect>();
       for (const sprite of material.sprites) {
         const fallbackShape = sprite.shape || 0;
         if (!fallbackShapes.has(fallbackShape)) fallbackShapes.set(fallbackShape, sprite);
-        if (typeof sprite.shape === 'number' && !strictShapes.has(sprite.shape)) strictShapes.set(sprite.shape, sprite);
-        if (sprite.shape === 0 && typeof sprite.mask === 'number' && !solidMasks.has(sprite.mask)) solidMasks.set(sprite.mask, sprite);
+        if (typeof sprite.shape === 'number') {
+          if (!strictShapes.has(sprite.shape)) strictShapes.set(sprite.shape, sprite);
+          if (sprite.shape !== 0) {
+            let list = shapeVariants.get(sprite.shape);
+            if (!list) { list = []; shapeVariants.set(sprite.shape, list); }
+            list.push(sprite);
+          }
+        }
+        if (sprite.shape === 0 && typeof sprite.mask === 'number') {
+          if (!solidMasks.has(sprite.mask)) solidMasks.set(sprite.mask, sprite);
+          let list = solidMaskVariants.get(sprite.mask);
+          if (!list) { list = []; solidMaskVariants.set(sprite.mask, list); }
+          list.push(sprite);
+        }
       }
+      for (const [m, list] of solidMaskVariants) solidMaskWeights.set(m, list.map(v => v.weight || 1));
+      for (const [sh, list] of shapeVariants) shapeWeights.set(sh, list.map(v => v.weight || 1));
+      const autoRules: AutoRuleEntry[] = [];
+      let maxRuleOffset = 0;
+      const rawRules = material.autoRules || [];
+      for (let i = 0; i < rawRules.length; i++) {
+        const rule = rawRules[i];
+        if (!rule || !rule.enabled || !rule.sprite) continue;
+        autoRules.push({ rule, index: i });
+        maxRuleOffset = Math.max(maxRuleOffset, Math.abs(rule.offsetX || 0), Math.abs(rule.offsetY || 0));
+      }
+      this.maxAutoRuleOffset = Math.max(this.maxAutoRuleOffset, maxRuleOffset);
+      const hasOffsetRules = maxRuleOffset > 0;
       const components = rgba(material.color), themeId = typeof (material as { themeId?: unknown }).themeId === 'string' ? (material as { themeId: string }).themeId.trim() : '';
       const themeColor = '#' + components.slice(0, 3).map(value => Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, '0')).join('').toUpperCase();
       const nativeShapes = new Set<number>();
       for (const shape of [0, 1, 2, 3, 4]) {
-        const sprites = shape === 0 ? [...solidMasks.values(), fallbackShapes.get(0)] : [strictShapes.get(shape) || fallbackShapes.get(shape)];
+        if (shape === 0 && hasOffsetRules) continue;
+        const sprites: (SpriteRect | undefined)[] = shape === 0
+          ? [...solidMasks.values(), ...[...solidMaskVariants.values()].flat(), fallbackShapes.get(0), ...autoRules.map(e => e.rule.sprite)]
+          : [...(shapeVariants.get(shape) || []), strictShapes.get(shape) || fallbackShapes.get(shape)];
         if (sprites.length && sprites.every(sprite => sprite && sprite.width === 16 && sprite.height === 16)) nativeShapes.add(shape);
       }
-      this.materials.set(material.id, { color: colorCss(material.color, '#cb5574'), rgba: components, themeId, themeColor, solidMasks, strictShapes, fallbackShapes, nativeShapes });
+      this.materials.set(material.id, { color: colorCss(material.color, '#cb5574'), rgba: components, themeId, themeColor, solidMasks, solidMaskVariants, solidMaskWeights, strictShapes, shapeVariants, shapeWeights, fallbackShapes, nativeShapes, autoRules, maxRuleOffset });
     }
     for (const definition of state.catalog.objects) {
       const key = definitionKey(definition.id); this.definitions.set(key, definition); this.definitionColors.set(key, colorCss(definition.color, '#d4ac61'));
+      const keys = (definition.properties || []).filter(p => p.kind === 7).map(p => p.key);
+      if (keys.length) this.refKeysByDef.set(key, keys);
     }
     for (const index of this.occupancy.values()) index.lod.clear();
     this.overlayLod = null;
+    if (this.indexedDocument === state.document) this.rebuildObjectRefSources(state);
   }
   private rebuildDocument(state: State): void {
     this.clearExactTileChunks();
     this.occupancy.clear(); this.objectLayers.clear(); this.objectById.clear(); this.roomById.clear(); this.objectPaths = new WeakMap();
-    this.groupVisibility.clear(); this.groupById.clear(); this.overlayLod = null;
+    this.groupVisibility.clear(); this.groupOpacityCache.clear(); this.groupOpacityProps.clear(); this.groupById.clear(); this.overlayLod = null;
     this.objectOutlinePadding = 2;
+    for (const prop of state.document.properties || []) {
+      if (prop.key.startsWith('metroidvaniaStudio.groupOpacity.')) {
+        const parsed = Number(prop.value);
+        if (Number.isFinite(parsed)) this.groupOpacityProps.set(prop.key.slice('metroidvaniaStudio.groupOpacity.'.length), Math.max(0.05, Math.min(1, parsed)));
+      }
+    }
     for (const group of state.document.layerGroups) this.groupById.set(group.id, group);
     for (const room of state.document.rooms) {
       this.roomById.set(room.id, room);
@@ -417,7 +491,105 @@ export class MapCanvas {
       }
       this.objectLayers.set(room.id, layers);
     }
+    this.rebuildStylegrounds(state);
+    this.rebuildObjectRefSources(state);
     this.indexedDocument = state.document;
+  }
+  private rebuildStylegrounds(state: State): void {
+    this.compiledStylegrounds.clear();
+    const styles = state.document.stylegrounds || [];
+    if (!styles.length) return;
+    const byId = new Map(styles.map(s => [s.id, s]));
+    const propMap = new Map(styles.map(s => [s.id, new Map(s.properties.map(p => [p.key, p.value]))]));
+    const boolVal = (props: Map<string, string>, key: string, fallback: boolean) => {
+      const v = (props.get(key) ?? '').trim().toLowerCase();
+      return v === 'true' ? true : v === 'false' ? false : fallback;
+    };
+    const numVal = (props: Map<string, string>, key: string, fallback: number) => {
+      const raw = props.get(key);
+      if (raw === undefined) return fallback;
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : fallback;
+    };
+    for (const layer of [5, 4]) {
+      const children = new Map<string, typeof styles>();
+      for (const style of styles) {
+        if (style.layer !== layer) continue;
+        const parent = propMap.get(style.id)?.get('parentId') || '';
+        let list = children.get(parent);
+        if (!list) { list = []; children.set(parent, list); }
+        list.push(style);
+      }
+      const ordered: typeof styles = [];
+      const stack = [...(children.get('') || [])].reverse();
+      const visited = new Set<string>();
+      while (stack.length) {
+        const item = stack.pop()!;
+        if (visited.has(item.id)) continue;
+        visited.add(item.id);
+        ordered.push(item);
+        const nested = children.get(item.id);
+        if (nested) for (let i = nested.length - 1; i >= 0; i--) stack.push(nested[i]);
+      }
+      const compiled: CompiledStyleground[] = [];
+      for (const style of ordered) {
+        if (style.type !== 'parallax') continue;
+        const props = propMap.get(style.id)!;
+        let visible = boolVal(props, 'visible', true);
+        let alpha = Math.max(0, Math.min(1, numVal(props, 'alpha', 1)));
+        const filters: string[] = [];
+        const ownFilter = (props.get('roomFilter') || '').trim();
+        if (ownFilter) filters.push(ownFilter);
+        const chain = new Set<string>([style.id]);
+        let parentId = props.get('parentId') || '';
+        while (parentId && !chain.has(parentId)) {
+          chain.add(parentId);
+          const parent = byId.get(parentId);
+          const pProps = propMap.get(parentId);
+          if (!parent || !pProps) break;
+          visible &&= boolVal(pProps, 'visible', true);
+          alpha *= Math.max(0, Math.min(1, numVal(pProps, 'alpha', 1)));
+          const pf = (pProps.get('roomFilter') || '').trim();
+          if (pf) filters.push(pf);
+          parentId = pProps.get('parentId') || '';
+        }
+        if (!visible || alpha <= 0) continue;
+        compiled.push({
+          layer,
+          texture: style.texture || '',
+          color: colorCss(style.color, '#ffffff'),
+          scrollX: Number.isFinite(style.scrollX) ? style.scrollX : 1,
+          scrollY: Number.isFinite(style.scrollY) ? style.scrollY : 1,
+          offX: numVal(props, 'x', 0),
+          offY: numVal(props, 'y', 0),
+          alpha,
+          loopX: boolVal(props, 'loopX', true),
+          loopY: boolVal(props, 'loopY', true),
+          flipX: boolVal(props, 'flipX', false),
+          flipY: boolVal(props, 'flipY', false),
+          filters
+        });
+      }
+      if (compiled.length) this.compiledStylegrounds.set(layer, compiled);
+    }
+  }
+  private rebuildObjectRefSources(state: State): void {
+    this.objectRefSources = [];
+    for (const room of state.document.rooms) {
+      for (const object of room.objects) {
+        const defKey = definitionKey(object.definition);
+        const refKeys = this.refKeysByDef.get(defKey);
+        const refIds: string[] = [];
+        if (refKeys) {
+          for (const key of refKeys) {
+            const val = object.properties.find(p => p.key === key)?.value.trim();
+            if (val) refIds.push(val);
+          }
+        }
+        const portalTarget = defKey === 'portal' ? (object.properties.find(p => p.key === 'targetPortalId')?.value.trim() || '') : '';
+        if (refIds.length || portalTarget) this.objectRefSources.push({ room, object, defKey, refIds, portalTarget });
+      }
+    }
   }
   frameRoom(fit = false): void {
     const room = activeRoom(this.state); if (!room) return;
@@ -1236,7 +1408,7 @@ export class MapCanvas {
     // animation frame behind panel/status updates. Limit work to the stroke,
     // old/new cursor and the neighbours whose autotile masks can change.
     if (!this.active || this.canvas.hidden) return;
-    const radius = this.brushSize + 1;
+    const radius = this.brushSize + 1 + this.maxAutoRuleOffset;
     let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity;
     for (const point of points) {
       left = Math.min(left, point.x - radius); right = Math.max(right, point.x + radius);
@@ -1371,6 +1543,7 @@ export class MapCanvas {
       ctx.save(); ctx.globalAlpha = playRoom ? 1 : roomOpacity(room.id, s.roomId);
       if (generationPosition !== undefined && room === arriving) ctx.globalAlpha *= generationPosition % 1;
       ctx.fillStyle = '#242424'; ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
+      if (playRoom || !s.hiddenLayers.includes(5)) this.drawStylegrounds(room, rect, 5, damage, cameraRect);
       for (const layer of [1, 5, 0, 3, 2, 4]) {
         if (!playRoom && s.hiddenLayers.includes(layer)) continue;
         if (tileLayer(layer)) this.drawTiles(room, layer, tileView);
@@ -1381,6 +1554,7 @@ export class MapCanvas {
             this.drawObject(room, entry.object);
         }
       }
+      if (playRoom || !s.hiddenLayers.includes(4)) this.drawStylegrounds(room, rect, 4, damage, cameraRect);
       if (!this.cameraPreview) {
         ctx.strokeStyle = '#ffffff'; ctx.lineWidth = room.id === s.roomId ? 2 : 1;
         ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
@@ -1397,6 +1571,7 @@ export class MapCanvas {
   private drawEditorOverlays(view: Rect, room: Room | undefined, state: State, hiddenObjects?: Set<string>): void {
     const ctx = this.ctx, s = state.selection;
     if (!this.gameCameraTool && this.selectedObjects.size) this.drawSelectedObjectPaths(view, hiddenObjects, s.hiddenLayers);
+    if (!this.cameraPreview && !this.gameCameraTool) this.drawObjectReferenceLinks(hiddenObjects, s.hiddenLayers);
     if (!this.gameCameraTool && this.objectOverlay && !this.objectOverlay.erase) this.drawObjectPlacementPreview(this.objectOverlay);
     if (room && this.showGrid && this.scale >= 12) {
       const r = this.screenRect(room); ctx.save(); ctx.beginPath(); ctx.rect(r.x, r.y, r.width, r.height); ctx.clip();
@@ -1485,6 +1660,120 @@ export class MapCanvas {
   }
   private screenRect(rect: Rect): Rect { const p = this.toScreen({ x: rect.x, y: rect.y + rect.height }); return { ...p, width: rect.width * this.scale, height: rect.height * this.scale }; }
   private outline(rect: Rect, color: string, fill: boolean): void { const r = this.screenRect(rect), ctx = this.ctx; if (fill) { ctx.fillStyle = color + '20'; ctx.fillRect(r.x, r.y, r.width, r.height); } ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.strokeRect(r.x, r.y, r.width, r.height); }
+  private groupOpacity(id: string): number {
+    if (!id) return 1;
+    const cached = this.groupOpacityCache.get(id);
+    if (cached !== undefined) return cached;
+    let alpha = 1, current = id;
+    const seen = new Set<string>();
+    while (current && !seen.has(current)) {
+      seen.add(current);
+      const own = this.groupOpacityProps.get(current);
+      if (own !== undefined) alpha *= own;
+      const group = this.groupById.get(current);
+      if (!group) break;
+      current = group.parentId;
+    }
+    this.groupOpacityCache.set(id, alpha);
+    return alpha;
+  }
+  private drawStylegrounds(room: Room, rect: Rect, layer: number, damage?: Rect, cameraRect?: Rect | null): void {
+    const styles = this.compiledStylegrounds.get(layer);
+    if (!styles?.length) return;
+    let clipLeft = Math.max(0, rect.x);
+    let clipTop = Math.max(0, rect.y);
+    let clipRight = Math.min(this.width, rect.x + rect.width);
+    let clipBottom = Math.min(this.height, rect.y + rect.height);
+    if (cameraRect) {
+      clipLeft = Math.max(clipLeft, cameraRect.x);
+      clipTop = Math.max(clipTop, cameraRect.y);
+      clipRight = Math.min(clipRight, cameraRect.x + cameraRect.width);
+      clipBottom = Math.min(clipBottom, cameraRect.y + cameraRect.height);
+    }
+    if (damage) {
+      clipLeft = Math.max(clipLeft, damage.x);
+      clipTop = Math.max(clipTop, damage.y);
+      clipRight = Math.min(clipRight, damage.x + damage.width);
+      clipBottom = Math.min(clipBottom, damage.y + damage.height);
+    }
+    if (clipRight <= clipLeft || clipBottom <= clipTop) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(clipLeft, clipTop, clipRight - clipLeft, clipBottom - clipTop);
+    ctx.clip();
+    const baseAlpha = ctx.globalAlpha;
+    const worldRefX = room.x + room.width / 2;
+    const worldRefY = room.y + room.height / 2;
+    const frameTop = cameraRect ? Math.max(cameraRect.y, rect.y) : rect.y;
+    const frameBottom = cameraRect ? Math.min(cameraRect.y + cameraRect.height, rect.y + rect.height) : rect.y + rect.height;
+    const frameHeight = Math.max(1, frameBottom - frameTop);
+    for (const style of styles) {
+      if (style.filters.length && !style.filters.every(f => matchesRoomFilter(f, room))) continue;
+      ctx.globalAlpha = baseAlpha * style.alpha;
+      if (!style.texture) {
+        ctx.fillStyle = style.color;
+        ctx.fillRect(clipLeft, clipTop, clipRight - clipLeft, clipBottom - clipTop);
+        continue;
+      }
+      const img = this.images.get(style.texture, this.stylegroundImageChanged);
+      if (!img?.naturalWidth || !img.naturalHeight) continue;
+      let tileW = (img.naturalWidth / 16) * this.scale;
+      let tileH = (img.naturalHeight / 16) * this.scale;
+      if (tileW < 1 || tileH < 1) continue;
+      if (!style.loopY) {
+        const targetH = cameraRect ? cameraRect.height : Math.min(rect.height, tileH * 2);
+        if (tileH < targetH) {
+          const fit = Math.min(3, targetH / tileH);
+          tileW *= fit;
+          tileH *= fit;
+        }
+      }
+      const drawX = (cameraRect ? cameraRect.x + cameraRect.width / 2 : this.width / 2)
+        + (style.offX + (worldRefX - this.center.x) * style.scrollX) * this.scale - tileW / 2;
+      let drawY: number;
+      if (style.loopY) {
+        drawY = (cameraRect ? cameraRect.y + cameraRect.height / 2 : this.height / 2)
+          - (style.offY + (worldRefY - this.center.y) * style.scrollY) * this.scale - tileH / 2;
+      } else {
+        // Anchor non-looping landscape/sky layers to the visible frame bottom so mountains,
+        // ruins, and horizons stay framed behind the playable floor in both play mode and short/tall rooms.
+        const parallaxY = -(style.offY + (worldRefY - this.center.y) * style.scrollY) * this.scale;
+        const bottomAligned = frameBottom - tileH;
+        const minY = Math.min(frameTop, bottomAligned);
+        const maxY = Math.max(frameTop, bottomAligned);
+        drawY = Math.max(minY, Math.min(maxY, bottomAligned + parallaxY));
+        if (tileH >= frameHeight && drawY > frameTop) drawY = frameTop;
+        if (tileH >= frameHeight && drawY + tileH < frameBottom) drawY = frameBottom - tileH;
+      }
+      const minIx = style.loopX ? Math.floor((clipLeft - drawX) / tileW) : 0;
+      const maxIx = style.loopX ? Math.ceil((clipRight - drawX) / tileW) - 1 : 0;
+      const minIy = style.loopY ? Math.floor((clipTop - drawY) / tileH) : 0;
+      const maxIy = style.loopY ? Math.ceil((clipBottom - drawY) / tileH) - 1 : 0;
+      for (let iy = minIy; iy <= maxIy; iy++) {
+        const rawY = drawY + iy * tileH;
+        const py = Math.floor(rawY);
+        const ph = Math.ceil(rawY + tileH) - py;
+        if (py + ph <= clipTop || py >= clipBottom || ph <= 0) continue;
+        for (let ix = minIx; ix <= maxIx; ix++) {
+          const rawX = drawX + ix * tileW;
+          const px = Math.floor(rawX);
+          const pw = Math.ceil(rawX + tileW) - px;
+          if (px + pw <= clipLeft || px >= clipRight || pw <= 0) continue;
+          if (style.flipX || style.flipY) {
+            ctx.save();
+            ctx.translate(px + (style.flipX ? pw : 0), py + (style.flipY ? ph : 0));
+            ctx.scale(style.flipX ? -1 : 1, style.flipY ? -1 : 1);
+            ctx.drawImage(img, 0, 0, pw, ph);
+            ctx.restore();
+          } else {
+            ctx.drawImage(img, px, py, pw, ph);
+          }
+        }
+      }
+    }
+    ctx.restore();
+  }
   private groupVisible(id: string): boolean {
     if (!id) return true;
     const cached = this.groupVisibility.get(id); if (cached !== undefined) return cached;
@@ -1503,8 +1792,9 @@ export class MapCanvas {
     const index = this.occupancy.get(room.id + ':' + layer); if (!index) return;
     const liveOverlay = this.tileOverlay?.roomId === room.id && this.tileOverlay.layer === layer ? this.tileOverlay : null;
     if (!index.cells.length && !liveOverlay?.cells.size) return;
-    const x0 = Math.max(0, Math.floor(view.x - room.x)), x1 = Math.min(room.width - 1, Math.ceil(view.x + view.width - room.x));
-    const y0 = Math.max(0, Math.floor(view.y - room.y)), y1 = Math.min(room.height - 1, Math.ceil(view.y + view.height - room.y));
+    const pad = this.maxAutoRuleOffset;
+    const x0 = Math.max(0, Math.floor(view.x - room.x) - pad), x1 = Math.min(room.width - 1, Math.ceil(view.x + view.width - room.x) + pad);
+    const y0 = Math.max(0, Math.floor(view.y - room.y) - pad), y1 = Math.min(room.height - 1, Math.ceil(view.y + view.height - room.y) + pad);
     if (x1 < x0 || y1 < y0) return;
     if (this.tileLodModes.get(room.id + ':' + layer) ?? this.useTileLod(room, layer, index, x0, y0, x1, y1)) { this.drawTilesLod(room, layer, index, x0, y0, x1, y1); return; }
     const overlay = liveOverlay ? this.ensureOverlayIndex() : null;
@@ -1593,16 +1883,60 @@ export class MapCanvas {
       if (outside || adjacent?.material === tile.material && connects(adjacent.shape, -offset.x, -offset.y)) mask |= 1 << i;
     }
     const info = this.materials.get(tile.material);
-    const sprite = tile.shape === 0 ? info?.solidMasks.get(normalizeMask(mask)) || info?.fallbackShapes.get(0) : info?.strictShapes.get(tile.shape) || info?.fallbackShapes.get(tile.shape);
+    const normMask = normalizeMask(mask);
+    let sprite: SpriteRect | undefined;
+    if (tile.shape === 0) {
+      const variants = info?.solidMaskVariants.get(normMask);
+      if (variants && variants.length > 1) {
+        const h = cellHash(room.id, tile.x, tile.y, 0);
+        sprite = variants[pickWeightedIndex(h, info!.solidMaskWeights.get(normMask)!)];
+      } else {
+        sprite = info?.solidMasks.get(normMask) || info?.fallbackShapes.get(0);
+      }
+    } else {
+      const variants = info?.shapeVariants.get(tile.shape);
+      if (variants && variants.length > 1) {
+        const h = cellHash(room.id, tile.x, tile.y, tile.shape);
+        sprite = variants[pickWeightedIndex(h, info!.shapeWeights.get(tile.shape)!)];
+      } else {
+        sprite = info?.strictShapes.get(tile.shape) || info?.fallbackShapes.get(tile.shape);
+      }
+    }
+    const groupAlpha = tile.groupId ? this.groupOpacity(tile.groupId) : 1;
+    const savedTileAlpha = ctx.globalAlpha;
+    if (groupAlpha < 1) ctx.globalAlpha = savedTileAlpha * groupAlpha;
     const rect = target || this.screenRect({ x: room.x + tile.x, y: room.y + tile.y, width: 1, height: 1 });
-    if (this.showDefaultTiles && !isTraversalMaterial(tile.material)) { ctx.drawImage(defaultTile(normalizeMask(mask), tile.shape, info?.color || '#cb5574'), rect.x, rect.y, rect.width, rect.height); return; }
-    if (sprite && this.sprite(sprite, rect, ctx)) return;
-    ctx.fillStyle = info?.color || '#cb5574';
-    const points = SHAPE_POINTS[tile.shape];
-    if (!points) { ctx.fillRect(rect.x, rect.y, rect.width, rect.height); return; }
-    ctx.beginPath();
-    for (let i = 0; i < points.length; i++) { const [x, y] = points[i]; if (i) ctx.lineTo(rect.x + x * rect.width, rect.y + y * rect.height); else ctx.moveTo(rect.x + x * rect.width, rect.y + y * rect.height); }
-    ctx.closePath(); ctx.fill();
+    if (this.showDefaultTiles && !isTraversalMaterial(tile.material)) { ctx.drawImage(defaultTile(normMask, tile.shape, info?.color || '#cb5574'), rect.x, rect.y, rect.width, rect.height); ctx.globalAlpha = savedTileAlpha; return; }
+    let drawn = !!(sprite && this.sprite(sprite, rect, ctx));
+    if (!drawn) {
+      ctx.fillStyle = info?.color || '#cb5574';
+      const points = SHAPE_POINTS[tile.shape];
+      if (!points) { ctx.fillRect(rect.x, rect.y, rect.width, rect.height); }
+      else {
+        ctx.beginPath();
+        for (let i = 0; i < points.length; i++) { const [x, y] = points[i]; if (i) ctx.lineTo(rect.x + x * rect.width, rect.y + y * rect.height); else ctx.moveTo(rect.x + x * rect.width, rect.y + y * rect.height); }
+        ctx.closePath(); ctx.fill();
+      }
+    }
+    if (tile.shape === 0 && info?.autoRules.length) {
+      for (let r = 0; r < info.autoRules.length; r++) {
+        const entry = info.autoRules[r];
+        const rule = entry.rule;
+        if (!rule.sprite || !matchesAutoRulePattern(mask, rule.pattern)) continue;
+        if (rule.chance < 1) {
+          const roll = (cellHash(room.id, tile.x, tile.y, 1000 + entry.index) % 10000) / 10000;
+          if (roll >= rule.chance) continue;
+        }
+        const decoRect = target
+          ? { x: target.x + rule.offsetX * target.width, y: target.y - rule.offsetY * target.height, width: target.width, height: target.height }
+          : this.screenRect({ x: room.x + tile.x + rule.offsetX, y: room.y + tile.y + rule.offsetY, width: 1, height: 1 });
+        const prevAlpha = ctx.globalAlpha;
+        ctx.globalAlpha = prevAlpha * Math.max(0, Math.min(1, rule.alpha ?? 1));
+        this.sprite(rule.sprite, decoRect, ctx);
+        ctx.globalAlpha = prevAlpha;
+      }
+    }
+    ctx.globalAlpha = savedTileAlpha;
   }
   private drawTilesLod(room: Room, layer: number, index: LayerIndex, x0: number, y0: number, x1: number, y1: number): void {
     const overlayGesture = this.tileOverlay?.roomId === room.id && this.tileOverlay.layer === layer ? this.tileOverlay : null;
@@ -1624,8 +1958,12 @@ export class MapCanvas {
       } else {
         for (const tile of cells) {
           if (!this.groupVisible(tile.groupId || '')) continue;
+          const gAlpha = tile.groupId ? this.groupOpacity(tile.groupId) : 1;
+          const prev = ctx.globalAlpha;
+          if (gAlpha < 1) ctx.globalAlpha = prev * gAlpha;
           const rect = this.screenRect({ x: room.x + tile.x, y: room.y + tile.y, width: 1, height: 1 });
           ctx.fillStyle = this.materials.get(tile.material)?.color || '#cb5574'; ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
+          if (gAlpha < 1) ctx.globalAlpha = prev;
         }
       }
     }
@@ -1661,7 +1999,8 @@ export class MapCanvas {
       const localX = tile.x - chunkX * TILE_CHUNK_SIZE, localY = TILE_CHUNK_SIZE - 1 - (tile.y - chunkY * TILE_CHUNK_SIZE);
       if (localX < 0 || localY < 0 || localX >= TILE_CHUNK_SIZE || localY >= TILE_CHUNK_SIZE) continue;
       const color = this.materials.get(tile.material)?.rgba || [203, 85, 116, 255], offset = (localY * TILE_CHUNK_SIZE + localX) * 4;
-      pixels[offset] = color[0]; pixels[offset + 1] = color[1]; pixels[offset + 2] = color[2]; pixels[offset + 3] = color[3]; drawn = true;
+      const gAlpha = tile.groupId ? this.groupOpacity(tile.groupId) : 1;
+      pixels[offset] = color[0]; pixels[offset + 1] = color[1]; pixels[offset + 2] = color[2]; pixels[offset + 3] = Math.round(color[3] * gAlpha); drawn = true;
     }
     if (!drawn) return null;
     context.putImageData(image, 0, 0); return canvas;
@@ -1712,7 +2051,9 @@ export class MapCanvas {
     const color = this.definitionColors.get(key) || '#d4ac61';
     const selected = !this.cameraPreview && !this.gameCameraTool && this.selectedObjects.has(object.id);
     const center = this.toScreen({ x: room.x + object.x + object.width / 2, y: room.y + object.y + object.height / 2 });
-    ctx.save(); ctx.translate(center.x, center.y); ctx.rotate(-(object.rotation || 0) * Math.PI / 180); ctx.scale(object.scaleX ?? 1, object.scaleY ?? 1);
+    const gAlpha = object.groupId ? this.groupOpacity(object.groupId) : 1;
+    ctx.save(); if (gAlpha < 1) ctx.globalAlpha *= gAlpha;
+    ctx.translate(center.x, center.y); ctx.rotate(-(object.rotation || 0) * Math.PI / 180); ctx.scale(object.scaleX ?? 1, object.scaleY ?? 1);
     const rect = { x: -object.width * this.scale / 2, y: -object.height * this.scale / 2, width: object.width * this.scale, height: object.height * this.scale };
     if (!def?.sprite || !this.sprite(def.sprite, rect)) { const alpha = ctx.globalAlpha; ctx.fillStyle = color; ctx.globalAlpha = alpha * (object.layer === 3 || key === 'portal' ? .36 : .8); ctx.fillRect(rect.x, rect.y, rect.width, rect.height); ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.strokeRect(rect.x, rect.y, rect.width, rect.height); }
     if (selected) { ctx.strokeStyle = '#ffe894'; ctx.lineWidth = 2 / Math.max(Math.abs(object.scaleX || 1), 1); ctx.strokeRect(rect.x - 1, rect.y - 1, rect.width + 2, rect.height + 2); }
@@ -1725,6 +2066,56 @@ export class MapCanvas {
       ctx.lineWidth = 3; ctx.strokeStyle = '#111111'; ctx.fillStyle = '#ffffff';
       ctx.strokeText(label, center.x, center.y); ctx.fillText(label, center.x, center.y); ctx.restore();
     }
+  }
+  private drawObjectReferenceLinks(hidden: Set<string> | undefined, hiddenLayers: number[]): void {
+    if (!this.state || !this.objectRefSources.length) return;
+    const onObjectLayer = (this.state.selection.layer >= 2 && this.state.selection.layer <= 5) || this.state.selection.layer === 6;
+    if (!onObjectLayer && !this.selectedObjects.size) return;
+    const ctx = this.ctx;
+    const screenBounds: Rect = { x: -16, y: -16, width: this.width + 32, height: this.height + 32 };
+    ctx.save();
+    for (const source of this.objectRefSources) {
+      const { room, object, refIds, portalTarget } = source;
+      if (!room.visible || hidden?.has(object.id) || hiddenLayers.includes(object.layer) || !this.groupVisible(object.groupId)) continue;
+      const selected = this.selectedObjects.has(object.id);
+      const showRefs = refIds.length > 0 && (onObjectLayer || selected);
+      const showPortal = selected && portalTarget.length > 0;
+      if (!showRefs && !showPortal) continue;
+      const from = this.toScreen({ x: room.x + object.x + object.width / 2, y: room.y + object.y + object.height / 2 });
+      const drawArrow = (targetId: string, color: string) => {
+        const indexed = this.objectById.get(targetId);
+        const targetRoom = indexed ? this.roomById.get(indexed.roomId) : undefined;
+        if (!indexed || !targetRoom?.visible) return;
+        const dest = indexed.entry.object;
+        if (hidden?.has(dest.id) || hiddenLayers.includes(dest.layer) || !this.groupVisible(dest.groupId)) return;
+        const to = this.toScreen({ x: targetRoom.x + dest.x + dest.width / 2, y: targetRoom.y + dest.y + dest.height / 2 });
+        if (!segmentIntersectsRect(from, to, screenBounds)) return;
+        const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy);
+        if (len < 2) return;
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = selected ? 2 : 1.25;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const angle = Math.atan2(dy, dx), head = 7;
+        ctx.beginPath();
+        ctx.moveTo(to.x, to.y);
+        ctx.lineTo(to.x - head * Math.cos(angle - 0.45), to.y - head * Math.sin(angle - 0.45));
+        ctx.lineTo(to.x - head * Math.cos(angle + 0.45), to.y - head * Math.sin(angle + 0.45));
+        ctx.closePath();
+        ctx.fill();
+      };
+      if (showRefs) {
+        const color = selected ? '#ffe894' : '#6be0ff';
+        for (const id of refIds) drawArrow(id, color);
+      }
+      if (showPortal) drawArrow(portalTarget, '#ff6ce0');
+    }
+    ctx.restore();
   }
   private drawSelectedObjectPaths(view: Rect, hidden: Set<string> | undefined, hiddenLayers: number[]): void {
     for (const id of this.selectedObjects) {

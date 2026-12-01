@@ -4,7 +4,7 @@ import type { Command, Material } from './types.js';
 import type { Locale } from './locale.js';
 import { folderStartIn, openTextureFolder, workspaceFolder } from './workspace-folders.js';
 import { composeTileset, defaultTile, drawTilesetExample, TILESET_MASKS } from './tileset-preview.js';
-import type { TilesetMode, TilesetSettings } from './tileset-preview.js';
+import type { TilesetMode, TilesetSettings, TilesetVariant, TilesetAutoRule } from './tileset-preview.js';
 
 const maxFilesPerImport = 51;
 
@@ -76,7 +76,11 @@ export function openPaletteDialog(material: Material, displayName: string, local
   const clear = button(t('tilesetClearSlot'), () => { settings.slots[selected] = null; render(); }); clear.id = 'tileset-clear-slot';
   tabs.append(solidTab, slopeTab, clear);
   const counter = element('div', 'hint'), example = element('canvas', 'tileset-example'); example.id = 'tileset-example';
-  slotsPane.append(tabs, counter, slotGrid, element('div', 'section-title', t('tilesetPreview')), example);
+  const extras = element('details', 'tileset-extras'); extras.id = 'tileset-extras';
+  const extrasSummary = element('summary', '', t('tilesetVariantsAndRules'));
+  const extrasBody = element('div', 'tileset-extras-body');
+  extras.append(extrasSummary, extrasBody);
+  slotsPane.append(tabs, counter, slotGrid, element('div', 'section-title', t('tilesetPreview')), example, extras);
   columns.append(sourcePane, slotsPane);
   const error = element('div', 'modal-error'); error.id = 'tileset-error'; error.setAttribute('role', 'status');
   const apply = button(t('apply'), () => void save(), 'accent'); apply.id = 'tileset-apply';
@@ -91,6 +95,8 @@ export function openPaletteDialog(material: Material, displayName: string, local
     const priorSource = settings.source;
     generation++; loading = false; apply.disabled = false;
     settings.mode = mode.value as TilesetMode; settings.slots = Array(settings.mode === 'four' ? 8 : settings.mode === 'blob47' ? 51 : 0).fill(null);
+    settings.variants = [];
+    if (settings.mode === 'template') settings.autoRules = [];
     selected = 0; slopes = false;
     const source = pairedSource(priorSource, settings.mode);
     if (source) {
@@ -158,7 +164,12 @@ export function openPaletteDialog(material: Material, displayName: string, local
   }
   function pruneSources(): void {
     if (settings.slots.every(s => !s || s.asset)) settings.source = settings.slots.find(s => s)?.asset || currentSource;
-    const used = new Set([settings.source, currentSource, ...settings.slots.map(s => s?.asset).filter(Boolean)]);
+    const used = new Set([
+      settings.source, currentSource,
+      ...settings.slots.map(s => s?.asset).filter(Boolean),
+      ...(settings.variants || []).map(v => v.asset).filter(Boolean),
+      ...(settings.autoRules || []).map(r => r.asset).filter(Boolean)
+    ]);
     for (const key of sources.keys()) if (!used.has(key)) sources.delete(key);
   }
   function pairedSource(asset: string, target: TilesetMode): string | undefined {
@@ -224,6 +235,132 @@ export function openPaletteDialog(material: Material, displayName: string, local
       previewKey = nextPreview;
     }
     downloadButton.disabled = !sources.has(currentSource);
+    extras.hidden = templateOnly;
+    renderExtras();
+  }
+  function renderExtras(): void {
+    extrasBody.replaceChildren();
+    if (settings.mode === 'template') return;
+    const variants: TilesetVariant[] = settings.variants || [];
+    const rules: TilesetAutoRule[] = settings.autoRules || [];
+
+    const maxGridFor = (assetKey?: string): { maxCol: number; maxRow: number } => {
+      const img = sources.get(assetKey || settings.source)?.image;
+      const maxCol = img ? Math.max(0, Math.floor(img.naturalWidth / 16) - 1) : 1024;
+      const maxRow = img ? Math.max(0, Math.floor(img.naturalHeight / 16) - 1) : 1024;
+      return { maxCol, maxRow };
+    };
+    const clampInt = (raw: string, min: number, max: number, fallback: number): number => {
+      const n = Number(raw);
+      return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.floor(n))) : fallback;
+    };
+
+    const varHeader = element('div', 'row');
+    varHeader.append(element('strong', '', t('tilesetVariants')));
+    const addVar = button('+ ' + t('tilesetAddVariant'), () => {
+      if (variants.length >= 256) return;
+      const slot = settings.slots[selected];
+      const next: TilesetVariant = { slot: selected, x: slot?.x || 0, y: slot?.y || 0, weight: 1, asset: currentSource || settings.source };
+      settings.variants = [...variants, next];
+      render();
+    });
+    addVar.id = 'tileset-add-variant';
+    addVar.disabled = variants.length >= 256;
+    varHeader.append(addVar);
+    extrasBody.append(varHeader);
+
+    const slotVariants = variants.map((v, idx) => ({ v, idx })).filter(item => item.v.slot === selected);
+    if (!slotVariants.length) {
+      extrasBody.append(element('div', 'hint', t('tilesetNoVariants')));
+    } else {
+      for (const { v, idx } of slotVariants) {
+        const line = element('div', 'tileset-extra-row');
+        const { maxCol, maxRow } = maxGridFor(v.asset);
+        const colIn = element('input'); colIn.type = 'number'; colIn.min = '0'; colIn.max = String(maxCol); colIn.step = '1'; colIn.value = String(Math.floor(v.x / 16)); colIn.title = 'Tile X';
+        colIn.onchange = () => { const c = clampInt(colIn.value, 0, maxCol, 0); v.x = c * 16; colIn.value = String(c); };
+        const rowIn = element('input'); rowIn.type = 'number'; rowIn.min = '0'; rowIn.max = String(maxRow); rowIn.step = '1'; rowIn.value = String(Math.floor(v.y / 16)); rowIn.title = 'Tile Y';
+        rowIn.onchange = () => { const r = clampInt(rowIn.value, 0, maxRow, 0); v.y = r * 16; rowIn.value = String(r); };
+        const wIn = element('input'); wIn.type = 'number'; wIn.min = '1'; wIn.max = '10000'; wIn.step = '1'; wIn.value = String(v.weight || 1); wIn.title = t('tilesetWeight');
+        wIn.onchange = () => { const w = clampInt(wIn.value, 1, 10000, 1); v.weight = w; wIn.value = String(w); };
+        const del = button('×', () => { settings.variants = variants.filter((_, i) => i !== idx); render(); }, 'icon ghost danger');
+        line.append(element('span', '', 'X'), colIn, element('span', '', 'Y'), rowIn, element('span', '', t('tilesetWeight')), wIn, del);
+        extrasBody.append(line);
+      }
+    }
+
+    const ruleHeader = element('div', 'row');
+    ruleHeader.append(element('strong', '', t('tilesetAutoRules')));
+    const addRule = button('+ ' + t('tilesetAddRule'), () => {
+      if (rules.length >= 64) return;
+      const next: TilesetAutoRule = {
+        id: 'rule-' + crypto.randomUUID().slice(0, 8),
+        name: t('tilesetAutoRuleDefault'),
+        pattern: '?0??1????',
+        chance: 0.35,
+        offsetX: 0,
+        offsetY: 1,
+        alpha: 1,
+        enabled: true,
+        x: 0,
+        y: 0,
+        asset: currentSource || settings.source
+      };
+      settings.autoRules = [...rules, next];
+      render();
+    });
+    addRule.id = 'tileset-add-rule';
+    addRule.disabled = rules.length >= 64;
+    ruleHeader.append(addRule);
+    extrasBody.append(ruleHeader);
+
+    if (!rules.length) {
+      extrasBody.append(element('div', 'hint', t('tilesetNoRules')));
+    } else {
+      rules.forEach((rule, idx) => {
+        const card = element('div', 'tileset-rule-card');
+        const top = element('div', 'row');
+        const enCheck = element('input'); enCheck.type = 'checkbox'; enCheck.checked = rule.enabled;
+        enCheck.onchange = () => { rule.enabled = enCheck.checked; };
+        const rName = element('input'); rName.value = rule.name; rName.maxLength = 40;
+        rName.oninput = () => { rule.name = rName.value; };
+        const del = button('×', () => { settings.autoRules = rules.filter((_, i) => i !== idx); render(); }, 'icon ghost danger');
+        top.append(enCheck, rName, del);
+
+        const grid = element('div', 'rule-pattern-grid');
+        for (let cellIdx = 0; cellIdx < 9; cellIdx++) {
+          const ch = rule.pattern[cellIdx] || '?';
+          const cellBtn = button(cellIdx === 4 ? '■' : ch === '1' ? '●' : ch === '0' ? '○' : '·', () => {
+            if (cellIdx === 4) return;
+            const cycle = (ch === '?' || ch === '.') ? '1' : ch === '1' ? '0' : '?';
+            rule.pattern = rule.pattern.slice(0, cellIdx) + cycle + rule.pattern.slice(cellIdx + 1);
+            render();
+          }, 'rule-cell ' + (cellIdx === 4 ? 'center' : ch === '1' ? 'filled' : ch === '0' ? 'empty' : 'any'));
+          cellBtn.disabled = cellIdx === 4;
+          grid.append(cellBtn);
+        }
+
+        const { maxCol, maxRow } = maxGridFor(rule.asset);
+        const params = element('div', 'tileset-extra-row');
+        const chanceIn = element('input'); chanceIn.type = 'number'; chanceIn.min = '0'; chanceIn.max = '100'; chanceIn.step = '5';
+        chanceIn.value = String(Math.round((rule.chance ?? 1) * 100)); chanceIn.title = '%';
+        chanceIn.onchange = () => { const p = clampInt(chanceIn.value, 0, 100, 100); rule.chance = p / 100; chanceIn.value = String(p); };
+        const alphaIn = element('input'); alphaIn.type = 'number'; alphaIn.min = '0'; alphaIn.max = '100'; alphaIn.step = '5';
+        alphaIn.value = String(Math.round((rule.alpha ?? 1) * 100)); alphaIn.title = t('groupOpacity');
+        alphaIn.onchange = () => { const a = clampInt(alphaIn.value, 0, 100, 100); rule.alpha = a / 100; alphaIn.value = String(a); };
+        const oxIn = element('input'); oxIn.type = 'number'; oxIn.min = '-2'; oxIn.max = '2'; oxIn.step = '1'; oxIn.value = String(rule.offsetX || 0); oxIn.title = 'Offset X';
+        oxIn.onchange = () => { const v = clampInt(oxIn.value, -2, 2, 0); rule.offsetX = v; oxIn.value = String(v); };
+        const oyIn = element('input'); oyIn.type = 'number'; oyIn.min = '-2'; oyIn.max = '2'; oyIn.step = '1'; oyIn.value = String(rule.offsetY || 0); oyIn.title = 'Offset Y';
+        oyIn.onchange = () => { const v = clampInt(oyIn.value, -2, 2, 0); rule.offsetY = v; oyIn.value = String(v); };
+        const sxIn = element('input'); sxIn.type = 'number'; sxIn.min = '0'; sxIn.max = String(maxCol); sxIn.step = '1'; sxIn.value = String(Math.floor((rule.x || 0) / 16)); sxIn.title = 'Tile X';
+        sxIn.onchange = () => { const c = clampInt(sxIn.value, 0, maxCol, 0); rule.x = c * 16; sxIn.value = String(c); };
+        const syIn = element('input'); syIn.type = 'number'; syIn.min = '0'; syIn.max = String(maxRow); syIn.step = '1'; syIn.value = String(Math.floor((rule.y || 0) / 16)); syIn.title = 'Tile Y';
+        syIn.onchange = () => { const r = clampInt(syIn.value, 0, maxRow, 0); rule.y = r * 16; syIn.value = String(r); };
+        params.append(element('span', '', '%'), chanceIn, element('span', '', 'α'), alphaIn, element('span', '', 'ΔX'), oxIn, element('span', '', 'ΔY'), oyIn, element('span', '', 'TX'), sxIn, element('span', '', 'TY'), syIn);
+
+        card.append(top, grid, params);
+        extrasBody.append(card);
+      });
+    }
   }
   async function save(): Promise<void> {
     if (locked || loading) return; error.textContent = '';
@@ -232,7 +369,12 @@ export function openPaletteDialog(material: Material, displayName: string, local
       if (settings.mode !== 'template' && !sources.has(settings.source)) throw new Error('@tilesetChooseImage');
       if (settings.mode === 'four' && settings.slots.slice(0,4).some(s => !s)) throw new Error('@tilesetFourRequired');
       pruneSources();
-      const used = settings.mode === 'template' ? [] : [...new Set([settings.source, ...settings.slots.map(s => s?.asset).filter((s): s is string => !!s)])];
+      const used = settings.mode === 'template' ? [] : [...new Set([
+        settings.source,
+        ...settings.slots.map(s => s?.asset).filter((s): s is string => !!s),
+        ...(settings.variants || []).map(v => v.asset).filter((s): s is string => !!s),
+        ...(settings.autoRules || []).map(r => r.asset).filter((s): s is string => !!s)
+      ])];
       const inputs = used.map(key => sources.get(key));
       if (inputs.some(s => !s)) throw new Error('@tilesetChooseImage');
       if (inputs.reduce((n,s) => n + s!.blob.size,0) > 8 * 1024 * 1024 || inputs.reduce((n,s) => n + s!.image.naturalWidth * s!.image.naturalHeight,0) > 2048 * 2048) throw new Error('@tilesetImageLimit');
@@ -251,7 +393,11 @@ export function openPaletteDialog(material: Material, displayName: string, local
   async function initial(): Promise<void> {
     const token = ++generation; loading = true; apply.disabled = true;
     try {
-      const keys = saved ? [settings.source,...settings.slots.map(s => s?.asset).filter((s): s is string => !!s)] : [settings.source, ...material.sprites.map(s => s.asset)];
+      const keys = saved
+        ? [settings.source, ...settings.slots.map(s => s?.asset).filter((s): s is string => !!s),
+          ...(settings.variants || []).map(v => v.asset).filter((s): s is string => !!s),
+          ...(settings.autoRules || []).map(r => r.asset).filter((s): s is string => !!s)]
+        : [settings.source, ...material.sprites.map(s => s.asset)];
       let bytes = 0, pixels = 0;
       for (const key of new Set(keys.filter(Boolean))) {
         const response = await fetch('/api/asset?path=' + encodeURIComponent(key), { cache: 'no-store' });

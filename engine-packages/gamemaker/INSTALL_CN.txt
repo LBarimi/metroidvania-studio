@@ -1,0 +1,12 @@
+Metroidvania Studio — GameMaker 集成安装指南 (CN)
+
+1. 将 metroidvania-studio.zip 解压到临时目录。
+2. 将 scripts/ 中的三个 GML 脚本添加到 GameMaker 项目的 Scripts 中：
+   - scr_ms_trigger_events.gml
+   - scr_ms_trigger_manager.gml
+   - scr_ms_loader.gml
+3. 将导出的 Maps/、.studio/catalog.json 与 Textures/ 放入 GameMaker 项目的 datafiles/ (Included Files) 目录。
+4. 在 Create 事件中调用 ms_load_world("Maps/world.map.json", ".studio/catalog.json", "")。
+5. 在 Draw 事件中调用 ms_draw_room(current_room, 0, 0)，在 Clean Up 事件中调用 ms_destroy_world(world)。
+
+详情请参阅 README.md 与 TRIGGERS.md。

@@ -57,7 +57,9 @@ var tests = new (string name, Action run)[]
     ("resource metadata preserves identity and source geometry", Resources),
     ("styleground opaque fields and effective parent alpha", Stylegrounds),
     ("shared locale CSV quoted parsing", Locale),
-    ("web enum and five-theme localization remains complete", LocaleEnums)
+    ("web enum and five-theme localization remains complete", LocaleEnums),
+    ("entity reference and point field kinds validate cleanly", EntityFieldKinds),
+    ("deterministic cell hashes, weighted tile variants and 3x3 auto-rule patterns", TileVariantsAndRules)
 };
 int failed = 0;
 foreach (var test in tests)
@@ -928,6 +930,39 @@ static void LocaleEnums()
         }
     }
     finally { MetroidvaniaStudioLocale.Column = previous; }
+}
+static void EntityFieldKinds()
+{
+    var def = new MapObjectDefinition
+    {
+        id = "SwitchGate",
+        displayName = "Switch Gate",
+        layer = MapLayer.Entities,
+        placement = MapPlacementKind.Point,
+        fields = new List<MapFieldDefinition>
+        {
+            new MapFieldDefinition { key = "target", label = "Target", kind = MapFieldKind.EntityRef, defaultValue = "" },
+            new MapFieldDefinition { key = "anchor", label = "Anchor", kind = MapFieldKind.Point, defaultValue = "2.5,-1" }
+        }
+    };
+    def.ValidateDefinition();
+    Check(MapObjectDefinition.NormalizeValue(def.fields[0], "  obj_42  ") == "obj_42", "EntityRef trims surrounding whitespace.");
+    Throws<InvalidOperationException>(() => MapObjectDefinition.NormalizeValue(def.fields[0], "bad\nref"));
+    Check(MapObjectDefinition.NormalizeValue(def.fields[1], " 3.5 , -2.25 ") == "3.5,-2.25", "Point normalizes coordinates.");
+    Throws<InvalidOperationException>(() => MapObjectDefinition.NormalizeValue(def.fields[1], "not-a-point"));
+}
+static void TileVariantsAndRules()
+{
+    uint h1 = TileMask.CellHash("room_01", 4, 7, 0);
+    uint h2 = TileMask.CellHash("room_01", 4, 7, 0);
+    uint h3 = TileMask.CellHash("room_01", 5, 7, 0);
+    Check(h1 == h2 && h1 != h3, "CellHash must be deterministic and sensitive to coordinates.");
+    int[] weights = { 1, 4, 5 };
+    int idx = TileMask.PickWeightedIndex(h1, weights);
+    Check(idx >= 0 && idx < weights.Length, "PickWeightedIndex returns valid variant index.");
+    Check(TileMask.MatchesPattern(TileMask.S | TileMask.E | TileMask.W, "?0??1??1?"), "Pattern matches top surface with empty north and filled south.");
+    Check(!TileMask.MatchesPattern(TileMask.N | TileMask.S, "?0??1??1?"), "Pattern rejects filled north when 0 is required.");
+    Check(!TileMask.MatchesPattern(TileMask.S, "short"), "Malformed pattern returns false.");
 }
 static void JsonFieldAccess()
 {

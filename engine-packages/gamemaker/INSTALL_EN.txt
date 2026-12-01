@@ -1,0 +1,14 @@
+Metroidvania Studio — GameMaker Integration (EN)
+
+1. Extract metroidvania-studio.zip to a temporary folder.
+2. Copy the GML scripts from scripts/ into your GameMaker project:
+   - scr_ms_trigger_events.gml
+   - scr_ms_trigger_manager.gml
+   - scr_ms_loader.gml
+3. Copy your exported Maps/, .studio/catalog.json, and Textures/ into your GameMaker project's datafiles/ folder (Included Files).
+4. Load a room or full world in your Create event:
+   world = ms_load_world("Maps/world.map.json", ".studio/catalog.json", "");
+   current_room = world.rooms[0];
+5. Render in Draw event with ms_draw_room(current_room, 0, 0) and release sprites in Clean Up with ms_destroy_world(world).
+
+See README.md and TRIGGERS.md for portal links, traversal queries, and numbered trigger events (Trigger001–Trigger200).

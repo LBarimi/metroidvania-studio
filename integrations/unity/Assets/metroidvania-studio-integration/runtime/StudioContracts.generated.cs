@@ -4,6 +4,19 @@ using System.Collections.Generic;
 namespace MetroidvaniaStudio.Integration
 {
     public struct StudioGridPoint { public int x, y; public StudioGridPoint(int x, int y) { this.x = x; this.y = y; } }
+    [Serializable] public sealed class AutoLayerRuleData
+    {
+        public string id = "";
+        public string name = "Rule";
+        public string pattern = "???111???";
+        public float chance = 1f;
+        public int offsetX = 0;
+        public int offsetY = 0;
+        public float alpha = 1f;
+        public bool enabled = true;
+        public SpriteData sprite = null;
+    }
+
     [Serializable] public sealed class CameraProfile
     {
         public int ppu = 16;
@@ -53,7 +66,7 @@ namespace MetroidvaniaStudio.Integration
         public string[] choices = new string[0];
     }
 
-    public enum MapFieldKind { String = 0, Integer = 1, Number = 2, Boolean = 3, Color = 4, Choice = 5, Path = 6 }
+    public enum MapFieldKind { String = 0, Integer = 1, Number = 2, Boolean = 3, Color = 4, Choice = 5, Path = 6, EntityRef = 7, Point = 8 }
 
     public enum MapLayer { ForegroundTiles = 0, BackgroundTiles = 1, Entities = 2, Triggers = 3, ForegroundDecals = 4, BackgroundDecals = 5, All = 6 }
 
@@ -126,6 +139,7 @@ namespace MetroidvaniaStudio.Integration
         public string color = null;
         public string themeId = null;
         public List<SpriteData> sprites = new List<SpriteData>();
+        public List<AutoLayerRuleData> autoRules = new List<AutoLayerRuleData>();
     }
 
     [Serializable] public sealed class ObjectData
@@ -157,6 +171,7 @@ namespace MetroidvaniaStudio.Integration
         public int height = 0;
         public int mask = 0;
         public int shape = 0;
+        public int weight = 1;
     }
 
     [Serializable] public sealed class StudioPoint

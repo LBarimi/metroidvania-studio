@@ -6,7 +6,7 @@ using MetroidvaniaStudio.Primitives;
 namespace MetroidvaniaStudio
 {
     public enum MapPlacementKind { Point, Rectangle, Nodes }
-    public enum MapFieldKind { String, Integer, Number, Boolean, Color, Choice, Path }
+    public enum MapFieldKind { String, Integer, Number, Boolean, Color, Choice, Path, EntityRef, Point }
 
     [Serializable]
     public sealed class MapFieldDefinition
@@ -150,8 +150,27 @@ namespace MetroidvaniaStudio
                 case MapFieldKind.Choice:
                     Require(field.choices != null && Array.IndexOf(field.choices, value) >= 0, "Field '" + field.key + "' needs one of the defined choices.");
                     return value;
+                case MapFieldKind.EntityRef:
+                    string reference = value.Trim();
+                    Require(reference.Length <= 128 && !ContainsControl(reference), "Field '" + field.key + "' needs a valid object ID reference.");
+                    return reference;
+                case MapFieldKind.Point:
+                    string[] parts = value.Split(',');
+                    double px = 0, py = 0;
+                    Require(parts.Length == 2
+                        && double.TryParse(parts[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out px) && !double.IsNaN(px) && !double.IsInfinity(px)
+                        && double.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out py) && !double.IsNaN(py) && !double.IsInfinity(py),
+                        "Field '" + field.key + "' needs a point formatted as x,y.");
+                    return px.ToString("R", CultureInfo.InvariantCulture) + "," + py.ToString("R", CultureInfo.InvariantCulture);
                 default: throw new InvalidOperationException("Unknown object field kind.");
             }
+        }
+
+        private static bool ContainsControl(string value)
+        {
+            for (int i = 0; i < value.Length; i++)
+                if (char.IsControl(value[i])) return true;
+            return false;
         }
 
         private static bool IsDecal(MapLayer value) => value == MapLayer.ForegroundDecals || value == MapLayer.BackgroundDecals;

@@ -44,6 +44,29 @@ namespace MetroidvaniaStudio.Integration
         }
         private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
         private static long Key(int x, int y) => ((long)x << 32) | (uint)y;
+        public static GameObject BuildWorld(MapDocument document, StudioResourceLibrary library, StudioTriggerManager triggerManager = null)
+        {
+            Validate(document);
+            if (!library) throw new ArgumentNullException(nameof(library));
+            var manager = triggerManager ?? new StudioTriggerManager();
+            var root = new GameObject("[Metroidvania Studio World] " + (string.IsNullOrWhiteSpace(document.name) ? "World" : document.name));
+            root.SetActive(false);
+            try
+            {
+                var builtRooms = new List<StudioImportedRoom>(document.rooms.Count);
+                foreach (var room in document.rooms)
+                {
+                    var roomObject = Build(document, room.id, library, manager);
+                    roomObject.transform.SetParent(root.transform, true);
+                    builtRooms.Add(roomObject.GetComponent<StudioImportedRoom>());
+                }
+                var world = root.AddComponent<StudioImportedWorld>();
+                world.Initialize(JsonUtility.ToJson(document), library, manager, builtRooms);
+                root.SetActive(true);
+                return root;
+            }
+            catch { if (Application.isPlaying) UnityEngine.Object.Destroy(root); else UnityEngine.Object.DestroyImmediate(root); throw; }
+        }
         public static GameObject Build(MapDocument document, string roomId, StudioResourceLibrary library, StudioTriggerManager triggerManager = null)
         {
             Validate(document);
@@ -114,7 +137,29 @@ namespace MetroidvaniaStudio.Integration
                     if (outside && TileMask.Connects(cell.shape, TileShape.Solid, new StudioGridPoint(dx[side], dy[side]))
                         || cells.TryGetValue(Key(x, y), out var neighbor) && neighbor.material == cell.material && TileMask.Connects(cell.shape, neighbor.shape, new StudioGridPoint(dx[side], dy[side]))) mask |= 1 << side;
                 }
-                positions[index] = new Vector3Int(cell.x, cell.y, 0); tiles[index++] = library.ResolveTile(cell.material, TileMask.Normalize(mask), cell.shape);
+                positions[index] = new Vector3Int(cell.x, cell.y, 0);
+                tiles[index++] = library.ResolveTile(cell.material, TileMask.Normalize(mask), cell.shape, room.id, cell.x, cell.y);
+                if (cell.shape == TileShape.Solid)
+                {
+                    var rules = library.ResolveAutoRules(cell.material);
+                    if (rules.Count > 0)
+                    {
+                        float ruleUnit = 16f / library.ppu;
+                        for (int r = 0; r < rules.Count; r++)
+                        {
+                            var rule = rules[r];
+                            if (!TileMask.MatchesPattern(mask, rule.pattern)) continue;
+                            if (rule.chance < 1f && (TileMask.CellHash(room.id, cell.x, cell.y, 1000 + rule.ruleIndex) % 10000u) / 10000f >= rule.chance) continue;
+                            var deco = new GameObject("AutoDeco_" + rule.ruleIndex);
+                            deco.transform.SetParent(obj.transform, false);
+                            deco.transform.localPosition = new Vector3((cell.x + rule.offsetX + .5f) * ruleUnit, (cell.y + rule.offsetY + .5f) * ruleUnit, 0);
+                            var sr = deco.AddComponent<SpriteRenderer>();
+                            sr.sprite = rule.sprite;
+                            sr.color = new Color(1f, 1f, 1f, Mathf.Clamp01(rule.alpha));
+                            sr.sortingOrder = solid ? 1 : -19;
+                        }
+                    }
+                }
             }
             map.SetTiles(positions, tiles);
             if (solid)

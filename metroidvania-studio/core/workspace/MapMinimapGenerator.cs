@@ -11,7 +11,7 @@ namespace MetroidvaniaStudio
 
         public static void Populate(MapDocument freshDocument, int count, string[] chips, string[] colors, bool automaticThemes,
             int seed, IReadOnlyDictionary<string, TerrainTileSet> materials, bool generateTiles, string tileTheme, string difficulty,
-            bool useSlopes = true)
+            bool useSlopes = true, bool generateBackgrounds = false)
         {
             freshDocument.rooms = Generate(count, chips, colors, automaticThemes, seed);
             freshDocument.properties.Add(new MapProperty { key = SeedProperty, value = seed.ToString(System.Globalization.CultureInfo.InvariantCulture) });
@@ -21,6 +21,8 @@ namespace MetroidvaniaStudio
                     freshDocument.properties.Add(new MapProperty { key = MapTilemapGenerator.SlopesProperty, value = "false" });
                 MapTilemapGenerator.Fill(freshDocument, materials, tileTheme, difficulty, seed, useSlopes);
             }
+            if (generateBackgrounds)
+                MapStylegroundPresets.PopulateForMap(freshDocument, materials);
         }
 
         // SplitMix64 gives saved seeds the same sequence on every .NET runtime.

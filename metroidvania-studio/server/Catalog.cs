@@ -12,7 +12,8 @@ public sealed partial class Catalog(ProjectFiles files)
     public const int MaximumInitialObjectNodes = 4096;
     public const int MaximumMaterialDefinitions = 4096;
     public const int MaximumObjectDefinitions = 4096;
-    public const int MaximumSpriteEntriesPerMaterial = 1280; // 256 masks x 5 supported shapes.
+    public const int MaximumSpriteEntriesPerMaterial = 2048; // 256 masks x 5 shapes + weighted variants.
+    public const int MaximumAutoRulesPerMaterial = 64;
     public const int MaximumFieldsPerObjectDefinition = 256;
     public const int MaximumChoicesPerField = 1024;
     public const int MaximumCatalogWork = 65_536;
@@ -40,7 +41,7 @@ public sealed partial class Catalog(ProjectFiles files)
     private readonly record struct ContentProbe(DateTime Modified, long Length, string? Fingerprint, Exception? Error);
     private readonly record struct StableContent(byte[] Bytes, string Fingerprint);
 
-    public bool Refresh()
+    public bool Refresh(bool force = false)
     {
         if (!File.Exists(files.CatalogPath))
         {
@@ -54,8 +55,8 @@ public sealed partial class Catalog(ProjectFiles files)
         var info = new FileInfo(files.CatalogPath);
         DateTime stamp = info.LastWriteTimeUtc;
         long length = info.Length;
-        bool matchesLoaded = stamp == modified && length == modifiedLength;
-        bool matchesRejected = stamp == rejectedModified && length == rejectedLength;
+        bool matchesLoaded = !force && stamp == modified && length == modifiedLength;
+        bool matchesRejected = !force && stamp == rejectedModified && length == rejectedLength;
         if (matchesLoaded || matchesRejected)
         {
             // Rejection wins when valid and invalid versions deliberately share
@@ -111,6 +112,37 @@ public sealed partial class Catalog(ProjectFiles files)
                     throw new InvalidDataException("Catalog material color must be a #RGB, #RGBA, #RRGGBB, or #RRGGBBAA hex color.");
                 JsonElement sprites = RequiredArray(item, "sprites", "Catalog material");
                 foreach (JsonElement sprite in sprites.EnumerateArray()) ValidateSprite(sprite);
+                if (item.TryGetProperty("autoRules", out var autoRules) && autoRules.ValueKind != JsonValueKind.Null)
+                {
+                    if (autoRules.ValueKind != JsonValueKind.Array || autoRules.GetArrayLength() > MaximumAutoRulesPerMaterial)
+                        throw new InvalidDataException($"Catalog material autoRules must be an array of at most {MaximumAutoRulesPerMaterial} rules.");
+                    foreach (JsonElement rule in autoRules.EnumerateArray())
+                    {
+                        if (rule.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Each autoRule must be an object.");
+                        if (rule.TryGetProperty("id", out var ruleId) && (ruleId.ValueKind != JsonValueKind.String || ruleId.GetString()!.Length > 64))
+                            throw new InvalidDataException("Auto-layer rule id must be a string of at most 64 characters.");
+                        if (rule.TryGetProperty("name", out var ruleName) && (ruleName.ValueKind != JsonValueKind.String || ruleName.GetString()!.Length > 80))
+                            throw new InvalidDataException("Auto-layer rule name must be a string of at most 80 characters.");
+                        string pattern = RequiredString(rule, "pattern", "autoRule");
+                        if (pattern.Length != 9 || pattern.Any(c => c is not ('0' or '1' or '?' or '.')))
+                            throw new InvalidDataException("Auto-layer rule pattern must contain 9 characters from 0, 1, ?, or .");
+                        if (rule.TryGetProperty("chance", out var chanceEl)
+                            && (chanceEl.ValueKind != JsonValueKind.Number || !chanceEl.TryGetSingle(out float ch) || !float.IsFinite(ch) || ch < 0f || ch > 1f))
+                            throw new InvalidDataException("Auto-layer rule chance must be between 0 and 1.");
+                        if (rule.TryGetProperty("alpha", out var alphaEl)
+                            && (alphaEl.ValueKind != JsonValueKind.Number || !alphaEl.TryGetSingle(out float al) || !float.IsFinite(al) || al < 0f || al > 1f))
+                            throw new InvalidDataException("Auto-layer rule alpha must be between 0 and 1.");
+                        if (rule.TryGetProperty("offsetX", out var oxEl)
+                            && (oxEl.ValueKind != JsonValueKind.Number || !oxEl.TryGetInt32(out int ox) || ox is < -2 or > 2))
+                            throw new InvalidDataException("Auto-layer rule offsetX must be between -2 and 2.");
+                        if (rule.TryGetProperty("offsetY", out var oyEl)
+                            && (oyEl.ValueKind != JsonValueKind.Number || !oyEl.TryGetInt32(out int oy) || oy is < -2 or > 2))
+                            throw new InvalidDataException("Auto-layer rule offsetY must be between -2 and 2.");
+                        if (rule.TryGetProperty("enabled", out var enEl) && enEl.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                            throw new InvalidDataException("Auto-layer rule enabled must be a boolean.");
+                        if (rule.TryGetProperty("sprite", out var ruleSprite) && ruleSprite.ValueKind != JsonValueKind.Null) ValidateSprite(ruleSprite);
+                    }
+                }
                 string? themeId = null;
                 if (item.TryGetProperty("themeId", out var theme))
                 {
@@ -208,6 +240,11 @@ public sealed partial class Catalog(ProjectFiles files)
             JsonElement sprites = RequiredArray(material, "sprites", "Catalog material");
             RequireCount(sprites, MaximumSpriteEntriesPerMaterial, "Catalog material sprites");
             AddWork(ref work, sprites.GetArrayLength());
+            if (material.TryGetProperty("autoRules", out JsonElement autoRules) && autoRules.ValueKind == JsonValueKind.Array)
+            {
+                RequireCount(autoRules, MaximumAutoRulesPerMaterial, "Catalog material autoRules");
+                AddWork(ref work, autoRules.GetArrayLength());
+            }
         }
         foreach (JsonElement definition in objects.EnumerateArray())
         {
@@ -413,8 +450,9 @@ public sealed partial class Catalog(ProjectFiles files)
         // Exported color-only definitions intentionally use an all-zero sprite
         // placeholder. Any partially populated placeholder is malformed.
         bool placeholder = asset.Length == 0 && x == 0 && y == 0 && width == 0 && height == 0;
-        if (!placeholder && (!asset.StartsWith("Textures/", StringComparison.Ordinal) || asset.Contains('\\')))
-            throw new InvalidDataException("Catalog sprite assets must use an Textures/ resource path.");
+        if (!placeholder && (!asset.StartsWith("Textures/", StringComparison.Ordinal) || asset.Contains('\\')
+            || asset.Any(char.IsControl) || asset.Split('/').Any(seg => seg is "" or "." or "..")))
+            throw new InvalidDataException("Catalog sprite assets must use a valid Textures/ resource path.");
         if (!placeholder && (x < 0 || y < 0 || width <= 0 || height <= 0 || x > 1000000 || y > 1000000 || width > 1000000 || height > 1000000))
             throw new InvalidDataException("Catalog sprite rectangles must be positive and bounded.");
         if (sprite.TryGetProperty("mask", out JsonElement mask)
@@ -423,5 +461,8 @@ public sealed partial class Catalog(ProjectFiles files)
         if (sprite.TryGetProperty("shape", out JsonElement shape)
             && (shape.ValueKind != JsonValueKind.Number || !shape.TryGetInt32(out int shapeValue) || shapeValue < 0 || shapeValue > 4))
             throw new InvalidDataException("Catalog sprite shape must be between 0 and 4.");
+        if (sprite.TryGetProperty("weight", out JsonElement weight)
+            && (weight.ValueKind != JsonValueKind.Number || !weight.TryGetInt32(out int weightValue) || weightValue < 1 || weightValue > 10000))
+            throw new InvalidDataException("Catalog sprite weight must be between 1 and 10000.");
     }
 }

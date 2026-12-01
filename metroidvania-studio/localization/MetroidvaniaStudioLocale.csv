@@ -573,3 +573,72 @@ bundleTooLarge,"프로젝트 묶음은 원본 합계 256 MiB, 이미지 한 장 
 bundleAssetUnavailable,이미지를 읽을 수 없습니다. 저장이 완료됐는지 확인하세요: {0},Cannot read image. Check that it exists and saving has finished: {0},画像を読み込めません。存在と保存完了を確認してください: {0},无法读取图像，请确认文件存在且已保存完成：{0},無法讀取影像，請確認檔案存在且已儲存完成：{0},Изображение недоступно. Проверьте файл и завершение сохранения: {0}
 bundleInvalidPath,다른 운영체제에서 사용할 수 없는 텍스처 경로가 있습니다. 팔레트의 이미지 경로를 확인하세요.,A texture path is not portable. Check the palette image paths.,他のOSで使えない画像パスがあります。パレットの画像パスを確認してください。,存在无法跨平台使用的纹理路径，请检查调色板图像路径。,存在無法跨平台使用的貼圖路徑，請檢查調色盤影像路徑。,Путь текстуры непереносим. Проверьте пути изображений палитры.
 bundlePathCollision,다른 운영체제에서 겹치는 텍스처 이름이 있습니다. 대소문자만 다른 파일 이름 등을 확인하세요.,Texture names collide on another operating system. Check names that differ only in case.,他のOSでは画像名が衝突します。大文字と小文字のみが異なる名前などを確認してください。,纹理名称在其他操作系统上会冲突，请检查仅大小写不同的名称。,貼圖名稱在其他作業系統上會衝突，請檢查僅大小寫不同的名稱。,"Имена текстур конфликтуют на другой ОС. Проверьте имена, отличающиеся только регистром."
+
+entityAdd,엔티티 추가,Add entity,エンティティ追加,添加实体,新增實體,Добавить сущность
+entityAddTitle,커스텀 엔티티 정의 추가,Add custom entity definition,カスタムエンティティ定義を追加,添加自定义实体定义,新增自訂實體定義,Добавить определение сущности
+entityEditTitle,엔티티 정의 설정,Entity definition settings,エンティティ定義の設定,实体定义设置,實體定義設定,Настройки определения сущности
+entityId,식별자 (ID),Identifier (ID),識別子 (ID),标识符 (ID),識別碼 (ID),Идентификатор (ID)
+entityPlacement,배치 방식,Placement,配置方式,放置方式,放置方式,Способ размещения
+entityPlacement.Point,점,Point,点,点,點,Точка
+entityPlacement.Rectangle,사각형,Rectangle,矩形,矩形,矩形,Прямоугольник
+entityPlacement.Nodes,경로 노드,Path nodes,パスノード,路径节点,路徑節點,Узлы пути
+entityResizable,크기 조절,Resizable,サイズ変更可,可调大小,可調大小,Изменение размера
+entityRotatable,회전 가능,Rotatable,回転可,可旋转,可旋轉,Поворот
+entityFlippable,반전 가능,Flippable,反転可,可翻转,可翻轉,Отражение
+entityCustomFields,커스텀 속성 필드,Custom fields,カスタムフィールド,自定义字段,自訂欄位,Пользовательские поля
+entityAddField,필드 추가,Add field,フィールド追加,添加字段,新增欄位,Добавить поле
+entityNoFields,등록된 커스텀 필드가 없습니다.,No custom fields defined.,カスタムフィールドはまだありません。,尚未定义自定义字段。,尚未定義自訂欄位。,Пользовательские поля не заданы.
+entityFieldKey,속성 키,Field key,キー,字段键,欄位鍵,Ключ поля
+entityFieldLabel,표시 이름,Label,表示名,显示名称,顯示名稱,Метка
+entityFieldType,타입,Type,型,类型,類型,Тип
+entityFieldDefault,기본값,Default,既定値,默认值,預設值,По умолчанию
+entityFieldRequired,필수,Required,必須,必填,必填,Обязательно
+entityFieldChoices,"선택지 (쉼표 구분)","Choices (comma-separated)","選択肢 (カンマ区切り)","选项（逗号分隔）","選項（逗號分隔）","Варианты (через запятую)"
+entityRefNone,(연결 없음),(None),(未接続),(无引用),(無參照),(Нет)
+entityRefMissing,누락된 오브젝트 #{0},Missing object #{0},見つからないオブジェクト #{0},缺失对象 #{0},遺失物件 #{0},Отсутствует объект #{0}
+fieldKind.String,문자열,String,文字列,字符串,字串,Строка
+fieldKind.Integer,정수,Integer,整数,整数,整數,Целое
+fieldKind.Number,실수,Number,数値,浮点数,數值,Число
+fieldKind.Boolean,불리언,Boolean,真偽値,布尔值,布林值,Логическое
+fieldKind.Color,색상,Color,色,颜色,色彩,Цвет
+fieldKind.Choice,선택지,Choice,選択,选择,選擇,Выбор
+fieldKind.Path,경로,Path,パス,路径,路徑,Путь
+fieldKind.EntityRef,엔티티 참조,Entity ref,エンティティ参照,实体引用,實體參照,Ссылка на объект
+fieldKind.Point,좌표 (X/Y),Point (X/Y),座標 (X/Y),坐标 (X/Y),座標 (X/Y),Точка (X/Y)
+invalidNumber,유효한 숫자를 입력하세요.,Enter a valid number.,有効な数値を入力してください。,请输入有效数字。,請輸入有效數字。,Введите корректное число.
+tilesetVariantsAndRules,타일 변형 및 자동 장식 규칙,Tile variants & auto-layer rules,タイルバリエーション・自動装飾ルール,图块变体与自动装饰规则,圖塊變體與自動裝飾規則,Варианты тайлов и правила автослоя
+tilesetVariants,가중치 타일 변형,Weighted variants,重み付きバリエーション,加权变体,加權變體,Взвешенные варианты
+tilesetAddVariant,변형 추가,Add variant,バリエーション追加,添加变体,新增變體,Добавить вариант
+tilesetNoVariants,선택한 슬롯에 추가 변형이 없습니다.,No extra variants for the selected slot.,選択スロットに追加バリエーションはありません。,所选槽位没有额外变体。,所選欄位沒有額外變體。,Нет дополнительных вариантов для слота.
+tilesetWeight,가중치,Weight,重み,权重,權重,Вес
+tilesetAutoRules,자동 장식 규칙 (3×3),Auto-layer rules (3×3),自動装飾ルール (3×3),自动装饰规则 (3×3),自動裝飾規則 (3×3),Правила автослоя (3×3)
+tilesetAddRule,규칙 추가,Add rule,ルール追加,添加规则,新增規則,Добавить правило
+tilesetNoRules,등록된 자동 장식 규칙이 없습니다.,No auto-layer rules defined.,自動装飾ルールはありません。,尚未定义自动装饰规则。,尚未定義自動裝飾規則。,Правила автослоя не заданы.
+tilesetAutoRuleDefault,장식 규칙,Decoration rule,装飾ルール,装饰规则,裝飾規則,Правило декора
+groupOpacity,불투명도,Opacity,不透明度,不透明度,不透明度,Непрозрачность
+stylegrounds,배경 패럴랙스,Stylegrounds,背景パララックス,视差背景,視差背景,Параллакс-слои
+stylegroundsTitle,배경·전경 패럴랙스 관리,Stylegrounds (Parallax backdrops),背景・前景パララックス管理,视差背景与前景管理,背景與前景視差管理,Управление параллакс-слоями
+stylegroundBackground,배경,Background,背景,背景,背景,Фон
+stylegroundForeground,전경,Foreground,前景,前景,前景,Передний план
+stylegroundsEmpty,등록된 패럴랙스 레이어가 없습니다.,No parallax stylegrounds yet.,パララックスレイヤーはまだありません。,尚未添加视差图层。,尚未新增視差圖層。,Слои параллакса не добавлены.
+stylegroundsSelectHint,왼쪽에서 패럴랙스 레이어를 선택하거나 추가하세요.,Select or add a parallax layer on the left.,左からパララックスレイヤーを選択または追加してください。,请在左侧选择或添加视差图层。,請在左側選取或新增視差圖層。,Выберите или добавьте слой слева.
+stylegroundTexture,텍스처 경로,Texture path,テクスチャパス,纹理路径,貼圖路徑,Путь к текстуре
+stylegroundScrollX,스크롤 X,Scroll X,スクロール X,滚动 X,捲動 X,Прокрутка X
+stylegroundScrollY,스크롤 Y,Scroll Y,スクロール Y,滚动 Y,捲動 Y,Прокрутка Y
+stylegroundAlpha,투명도 (0–1),Alpha (0–1),透明度 (0–1),透明度 (0–1),透明度 (0–1),Альфа (0–1)
+stylegroundRoomFilter,방 필터,Room filter,部屋フィルター,房间筛选,房間篩選,Фильтр комнат
+stylegroundRoomFilterHint,"비우면 전체 방 (쉼표로 방 이름·와일드카드 구분, !로 제외)","Empty for all rooms (comma-separated room names/globs, ! to exclude)","空欄で全部屋 (カンマ区切りで部屋名・ワイルドカード、!で除外)","留空表示全部房间（逗号分隔房间名或通配符，!表示排除）","留空表示全部房間（逗號分隔房間名稱或萬用字元，!表示排除）","Пусто — все комнаты (имена/маски через запятую, ! для исключения)"
+stylegroundLoopX,가로 반복,Loop X,横ループ,水平平铺,水平平鋪,Повтор по X
+stylegroundLoopY,세로 반복,Loop Y,縦ループ,垂直平铺,垂直平鋪,Повтор по Y
+stylegroundPresets,테마 프리셋 추가:,Add theme preset:,テーマプリセット追加:,添加主题预设:,新增主題預設:,Добавить пресет темы:
+stylegroundTexturePick,샘플 배경 선택,Choose backdrop,サンプル背景を選択,选择示例背景,選取範例背景,Выбрать фон
+stylegroundTextureNone,(단색 채움),(Solid color),(単色塗り),(纯色填充),(單色填滿),(Сплошной цвет)
+generationBackgrounds,배경 생성,Generate backgrounds,背景を生成,生成背景,產生背景,Создать фоны
+roomBackgroundSection,방 배경,Room background,部屋の背景,房间背景,房間背景,Фон комнаты
+roomBackgroundNone,없음,None,なし,无,無,Нет
+roomBackgroundCustomize,세부 편집…,Customize…,詳細編集…,详细编辑…,詳細編輯…,Настроить…
+roomBackgroundHint,클릭 한 번으로 선택한 방에 패럴랙스 배경을 적용합니다.,Click a theme to apply parallax layers to the selected rooms.,クリックで選択中の部屋にパララックス背景を適用します。,点击主题即可为所选房间一键应用视差背景。,點擊主題即可為所選房間一鍵套用視差背景。,Нажмите на тему чтобы применить параллакс-фон к выбранным комнатам.
+stylegroundScopeSelected,선택한 방에 적용,Apply to selected rooms,選択中の部屋に適用,应用于所选房间,套用於所選房間,К выбранным комнатам
+stylegroundScopeAll,전체 맵에 적용,Apply to whole map,マップ全体に適用,应用于整个地图,套用於整個地圖,Ко всей карте
+stylegroundUseCurrentRoom,현재 방,Current room,現在の部屋,当前房间,目前房間,Текущая комната
+stylegroundClearAll,전체 지우기,Clear all,すべて削除,全部清除,全部清除,Очистить всё

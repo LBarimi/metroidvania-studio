@@ -1,0 +1,15 @@
+{
+  "name": "io.github.lbarimi.metroidvania-studio",
+  "version": "1.3.6",
+  "displayName": "Metroidvania Studio Integration",
+  "description": "Import Metroidvania Studio v2 maps, multi-room worlds, autotiled terrains, weighted tile variants, auto-layer decorations, portals, and numbered triggers into Unity 6.",
+  "unity": "6000.0",
+  "license": "MIT",
+  "keywords": [
+    "metroidvania",
+    "tilemap",
+    "level-editor",
+    "2d",
+    "importer"
+  ]
+}

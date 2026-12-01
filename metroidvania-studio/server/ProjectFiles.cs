@@ -156,6 +156,28 @@ public sealed partial class ProjectFiles
             throw new ArgumentException("Only image resources can be read through the asset endpoint.");
         return path;
     }
+    public string[] ListBackdropAssets()
+    {
+        var results = new SortedSet<string>(StringComparer.Ordinal);
+        string[] extensions = [".png", ".jpg", ".jpeg", ".gif", ".webp"];
+        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
+        void Scan(string rootDirectory)
+        {
+            if (!Directory.Exists(rootDirectory)) return;
+            if ((File.GetAttributes(rootDirectory) & FileAttributes.ReparsePoint) != 0) return;
+            foreach (string file in Directory.EnumerateFiles(rootDirectory, "*.*", options))
+            {
+                if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) continue;
+                if (!extensions.Contains(Path.GetExtension(file).ToLowerInvariant())) continue;
+                string relative = Path.GetRelativePath(rootDirectory, file).Replace('\\', '/');
+                if (relative.Split('/').Any(seg => seg is "" or "." or "..")) continue;
+                results.Add("Textures/bg/" + relative);
+            }
+        }
+        Scan(Path.Combine(TexturesPath, "bg"));
+        if (studioRoot != null) Scan(Path.Combine(studioRoot, "samples", "textures", "bg"));
+        return results.ToArray();
+    }
     internal void PublishPalette(string asset, byte[] png, string catalog, DiskFingerprint? expected,
         IReadOnlyDictionary<string, byte[]>? additional = null)
     {

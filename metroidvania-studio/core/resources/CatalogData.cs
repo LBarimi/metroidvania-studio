@@ -17,6 +17,19 @@ namespace MetroidvaniaStudio
     {
         public string asset;
         public int x, y, width, height, mask, shape;
+        public int weight = 1;
+    }
+
+    [Serializable] public sealed class AutoLayerRuleData
+    {
+        public string id = "";
+        public string name = "Rule";
+        public string pattern = "???111???";
+        public float chance = 1f;
+        public int offsetX, offsetY;
+        public float alpha = 1f;
+        public bool enabled = true;
+        public SpriteData? sprite;
     }
 
     [Serializable] public sealed class MaterialData
@@ -24,6 +37,7 @@ namespace MetroidvaniaStudio
         public string id, name, color;
         public string? themeId;
         public List<SpriteData> sprites = new List<SpriteData>();
+        public List<AutoLayerRuleData> autoRules = new List<AutoLayerRuleData>();
     }
 
     [Serializable] public sealed class ObjectData

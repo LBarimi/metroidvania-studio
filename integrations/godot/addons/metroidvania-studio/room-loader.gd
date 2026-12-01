@@ -41,6 +41,38 @@ static func polygon(shape: int) -> PackedVector2Array:
         4: return PackedVector2Array([Vector2(1,0), Vector2(1,1), Vector2(0,1)])
     return PackedVector2Array()
 
+static func cell_hash(room_id: String, x: int, y: int, salt: int = 0) -> int:
+    var h: int = 2166136261
+    for i in range(room_id.length()):
+        h = ((h ^ (room_id.unicode_at(i) & 0xFF)) * 16777619) & 0xFFFFFFFF
+    h = ((h ^ ((x * 73856093) & 0xFFFFFFFF)) * 16777619) & 0xFFFFFFFF
+    h = ((h ^ ((y * 19349663) & 0xFFFFFFFF)) * 16777619) & 0xFFFFFFFF
+    h = ((h ^ ((salt * 83492791) & 0xFFFFFFFF)) * 16777619) & 0xFFFFFFFF
+    return h
+
+static func pick_weighted_index(h: int, weights: Array) -> int:
+    if weights.size() <= 1: return 0
+    var total := 0
+    for w in weights: total += max(1, int(w))
+    if total <= 0: return 0
+    var roll := h % total
+    var cursor := 0
+    for i in range(weights.size()):
+        cursor += max(1, int(weights[i]))
+        if roll < cursor: return i
+    return weights.size() - 1
+
+static func matches_pattern(raw_mask: int, pattern: String) -> bool:
+    if pattern.length() != 9: return false
+    var bits := [128, 1, 2, 64, -1, 4, 32, 16, 8]
+    for i in range(9):
+        var ch := pattern.substr(i, 1)
+        if ch == "?" or ch == ".": continue
+        var filled: bool = true if bits[i] < 0 else ((raw_mask & bits[i]) != 0)
+        if ch == "1" and not filled: return false
+        if ch == "0" and filled: return false
+    return true
+
 func visible(group_id: String, groups: Dictionary) -> bool:
     var seen := {}
     while not group_id.is_empty():
@@ -97,6 +129,16 @@ func load_room(map_path: String, catalog_path: String, resource_root: String, ro
     if document.is_empty(): return null
     var catalog := read_json(catalog_path)
     if catalog.is_empty(): return null
+    return build_room_from_data(document, catalog, resource_root, room_id)
+
+func build_room_from_data(document: Dictionary, catalog: Dictionary, resource_root: String, room_id: String = "") -> Node2D:
+    error = ""
+    if document.is_empty() or catalog.is_empty():
+        error = "Document and catalog data are required."
+        return null
+    return _build_room_parsed(document, catalog, resource_root, room_id, {})
+
+func _build_room_parsed(document: Dictionary, catalog: Dictionary, resource_root: String, room_id: String, cache: Dictionary) -> Node2D:
     if int(document.get("formatVersion", 0)) not in [1, 2] or document.get("tileSize", 0) != 16:
         error = "Unsupported map format or tile size."
         return null
@@ -162,7 +204,6 @@ func load_room(map_path: String, catalog_path: String, resource_root: String, ro
     var definitions := {}
     for material in catalog.get("materials", []): materials[material.id] = material
     for definition in catalog.get("objects", []): definitions[str(definition.id).to_lower()] = definition
-    var cache := {}
     var body := StaticBody2D.new()
     body.name = "TerrainCollision"
     root.add_child(body)
@@ -181,6 +222,7 @@ func load_room(map_path: String, catalog_path: String, resource_root: String, ro
             if pos.x < 0 or pos.y < 0 or pos.x >= width or pos.y >= height or shape < 0 or shape > 4 or cells.has(pos):
                 return fail(root, "Invalid or duplicate tile cell.")
             cells[pos] = cell
+        var layer_decos: Array = []
         for pos in cells:
             var cell: Dictionary = cells[pos]
             if not visible(cell.get("groupId", ""), groups):
@@ -197,15 +239,26 @@ func load_room(map_path: String, catalog_path: String, resource_root: String, ro
                 var connected: bool = outside or (not neighbor.is_empty() and neighbor.get("material", "terrain") == material and visible(neighbor.get("groupId", ""), groups))
                 if connected and has_edge(shape, offset) and has_edge(0 if outside else neighbor.get("shape", 0), -offset): mask |= 1 << i
             if not error.is_empty(): return fail(root, error)
+            var raw_mask := mask
             mask = normalize_mask(mask) if shape == 0 else 0
             if not materials.has(material): return fail(root, "Missing material: " + material)
-            var sprite: Dictionary = {}
+            var matched: Array = []
+            var fallback_sprite: Dictionary = {}
             for candidate in materials[material].get("sprites", []):
                 if candidate.get("shape", 0) == shape:
                     if candidate.get("mask", 0) == mask:
-                        sprite = candidate
-                        break
-                    if candidate.get("mask", 0) == 0: sprite = candidate
+                        matched.append(candidate)
+                    elif candidate.get("mask", 0) == 0 and fallback_sprite.is_empty():
+                        fallback_sprite = candidate
+            var sprite: Dictionary = {}
+            if matched.size() == 1:
+                sprite = matched[0]
+            elif matched.size() > 1:
+                var weights: Array = []
+                for c in matched: weights.append(c.get("weight", 1))
+                sprite = matched[pick_weighted_index(cell_hash(str(room.get("id", "")), pos.x, pos.y, 0 if shape == 0 else shape), weights)]
+            else:
+                sprite = fallback_sprite
             if sprite.is_empty() or sprite.get("width",16) != 16 or sprite.get("height",16) != 16: return fail(root, "Missing 16 by 16 terrain sprite.")
             var points := PackedVector2Array()
             var unit_uv := polygon(shape)
@@ -213,6 +266,23 @@ func load_room(map_path: String, catalog_path: String, resource_root: String, ro
             var data := surface(sprite, resource_root, cache, points, unit_uv)
             if data.is_empty(): return fail(root, error)
             view.surfaces.append(data)
+            if shape == 0 and materials[material].get("autoRules") is Array:
+                var rules: Array = materials[material].get("autoRules", [])
+                for r_idx in range(rules.size()):
+                    var rule = rules[r_idx]
+                    if not rule is Dictionary or not rule.get("enabled", true) or not rule.get("sprite") is Dictionary: continue
+                    if not matches_pattern(raw_mask, str(rule.get("pattern", ""))): continue
+                    var chance: float = float(rule.get("chance", 1.0))
+                    if chance < 1.0 and float(cell_hash(str(room.get("id", "")), pos.x, pos.y, 1000 + r_idx) % 10000) / 10000.0 >= chance: continue
+                    var ox: int = int(rule.get("offsetX", 0))
+                    var oy: int = int(rule.get("offsetY", 0))
+                    var deco_pts := PackedVector2Array()
+                    var deco_uv := polygon(0)
+                    for pt in deco_uv: deco_pts.append(Vector2(pos.x + ox + pt.x, -(pos.y + oy) - pt.y) * unit)
+                    var deco_data := surface(rule.get("sprite"), resource_root, cache, deco_pts, deco_uv)
+                    if deco_data.is_empty(): return fail(root, error)
+                    deco_data["color"] = Color(1.0, 1.0, 1.0, clampf(float(rule.get("alpha", 1.0)), 0.0, 1.0))
+                    layer_decos.append(deco_data)
             if layer == "foreground":
                 var collision := CollisionPolygon2D.new()
                 var holder: CollisionObject2D = body
@@ -233,6 +303,7 @@ func load_room(map_path: String, catalog_path: String, resource_root: String, ro
                 collision.polygon = points
                 holder.add_child(collision)
                 collision.owner = root
+        view.surfaces.append_array(layer_decos)
     var object_ids := {}
     for object in room.get("objects", []):
         if object_ids.has(object.get("id", "")): return fail(root, "Duplicate object ID.")
@@ -293,3 +364,77 @@ func load_room(map_path: String, catalog_path: String, resource_root: String, ro
     triggers.owner = root
     if not triggers.register_room(room): return fail(root, triggers.error)
     return root
+
+func load_world(map_path: String, catalog_path: String, resource_root: String) -> Node2D:
+    var document := read_json(map_path)
+    if document.is_empty(): return null
+    var catalog := read_json(catalog_path)
+    if catalog.is_empty(): return null
+    return build_world_from_data(document, catalog, resource_root)
+
+func build_world_from_data(document: Dictionary, catalog: Dictionary, resource_root: String) -> Node2D:
+    error = ""
+    if document.is_empty() or catalog.is_empty():
+        error = "Document and catalog data are required."
+        return null
+    var rooms = document.get("rooms", [])
+    if not rooms is Array or rooms.is_empty() or rooms.size() > 1024:
+        error = "Invalid room list."
+        return null
+    var world := Node2D.new()
+    world.name = "MetroidvaniaStudioWorld"
+    world.set_meta("document", document)
+    var shared_triggers = preload("trigger-manager.gd").new()
+    shared_triggers.name = "TriggerManager"
+    world.add_child(shared_triggers)
+    shared_triggers.owner = world
+    var portal_room_by_id := {}
+    var portal_targets := {}
+    for room in rooms:
+        if not room is Dictionary: continue
+        var rid := str(room.get("id", ""))
+        for obj in room.get("objects", []):
+            if not obj is Dictionary: continue
+            var oid := str(obj.get("id", ""))
+            if not oid.is_empty():
+                portal_room_by_id[oid] = rid
+                for prop in obj.get("properties", []):
+                    if prop is Dictionary and str(prop.get("key", "")) == "targetPortalId":
+                        var target := str(prop.get("value", "")).strip_edges()
+                        if not target.is_empty(): portal_targets[oid] = target
+    var resolved_portals := {}
+    for src_id in portal_targets:
+        var dst_id: String = portal_targets[src_id]
+        if portal_room_by_id.has(dst_id):
+            resolved_portals[src_id] = {"roomId": portal_room_by_id[dst_id], "objectId": dst_id}
+    world.set_meta("portal_links", resolved_portals)
+    var shared_cache := {}
+    var first_ref := Vector2i(320, 180)
+    var first_ppu := 16
+    for idx in range(rooms.size()):
+        var room_dict: Dictionary = rooms[idx]
+        var room_node: Node2D = _build_room_parsed(document, catalog, resource_root, str(room_dict.get("id", "")), shared_cache)
+        if room_node == null: return fail(world, error)
+        if idx == 0:
+            first_ref = room_node.get_meta("reference_resolution", Vector2i(320, 180))
+            first_ppu = int(room_node.get_meta("ppu", 16))
+        room_node.name = "Room_" + str(room_dict.get("id", idx))
+        var local_triggers = room_node.get_node_or_null("TriggerManager")
+        if local_triggers != null:
+            room_node.remove_child(local_triggers)
+            local_triggers.free()
+        var local_cam = room_node.get_node_or_null("RoomCamera")
+        if idx > 0 and local_cam != null:
+            room_node.remove_child(local_cam)
+            local_cam.free()
+        world.add_child(room_node)
+        set_owner_recursive(room_node, world)
+        if not shared_triggers.register_room(room_dict): return fail(world, shared_triggers.error)
+    world.set_meta("ppu", first_ppu)
+    world.set_meta("reference_resolution", first_ref)
+    return world
+
+static func set_owner_recursive(node: Node, new_owner: Node) -> void:
+    node.owner = new_owner
+    for child in node.get_children():
+        set_owner_recursive(child, new_owner)

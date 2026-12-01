@@ -7,7 +7,7 @@ import path from 'node:path';
 import { root, packageEntries, zip } from './build-packages.mjs';
 
 test('all engine archives contain complete portable samples, manifests and canonical source bytes',()=>{
-  for(const engine of ['godot','ue4','ue5','sdl']) {
+  for(const engine of ['godot','ue4','ue5','sdl','gamemaker']) {
     const entries=packageEntries(engine),a=zip(entries),b=zip(entries);assert.deepEqual(a,b);
     const decoded=new Map();let offset=0;
     while(a.readUInt32LE(offset)===0x04034b50) {
@@ -19,13 +19,14 @@ test('all engine archives contain complete portable samples, manifests and canon
     const manifest=JSON.parse(decoded.get('package-manifest.json'));assert.equal(manifest.mapFormatVersion,2);assert.equal(manifest.engine,engine);
     for(const item of manifest.files)assert.equal(createHash('sha256').update(decoded.get(item.path)).digest('hex'),item.sha256);
     const base=(engine==='ue4'||engine==='ue5')?'plugin/MetroidvaniaStudio/samples':'samples',catalog=JSON.parse(decoded.get(base+'/catalog.json'));
-    for(const sprite of [...catalog.materials.flatMap(m=>m.sprites),...catalog.objects.map(o=>o.sprite).filter(Boolean)])assert.ok(decoded.has(base+'/'+sprite.asset),sprite.asset);
+    for(const sprite of [...catalog.materials.flatMap(m=>[...m.sprites,...(m.autoRules||[]).map(r=>r?.sprite).filter(Boolean)]),...catalog.objects.map(o=>o.sprite).filter(Boolean)])assert.ok(decoded.has(base+'/'+sprite.asset),sprite.asset);
     assert.ok(decoded.has(base+'/maps/Coverage.json'));
     assert.ok(decoded.has(base+'/maps/TriggerEvents.json'));
     assert.equal(decoded.get('TRIGGERS.md').toString('utf8'),readFileSync(path.join(root,'docs/objects-and-triggers.md'),'utf8').replaceAll('\r\n','\n'));
     assert.equal(JSON.parse(decoded.get('contract/trigger-events.json')).eventCount,200);
     const nativePrefix=engine==='sdl'?'include/':'plugin/MetroidvaniaStudio/Source/MetroidvaniaStudio/Private/';
     if(engine==='godot')assert.ok(decoded.has('addons/metroidvania-studio/trigger-manager.gd'));
+    else if(engine==='gamemaker')for(const name of ['scripts/scr_ms_loader.gml','scripts/scr_ms_trigger_events.gml','scripts/scr_ms_trigger_manager.gml'])assert.ok(decoded.has(name),name);
     else for(const name of ['StudioTriggerManager.h','StudioTriggerEvent.generated.h'])assert.ok(decoded.has(nativePrefix+name));
     const installed=engine==='godot'?'addons/metroidvania-studio'
       :(engine==='ue4'||engine==='ue5')?'plugin/MetroidvaniaStudio':null;

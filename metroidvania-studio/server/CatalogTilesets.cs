@@ -73,24 +73,30 @@ public sealed partial class Catalog
                 images.Add(target, pixels);
             }
             settings = settings with { source = remap.GetValueOrDefault(settings.source, settings.source),
-                slots = settings.slots.Select(s => s?.asset != null ? s with { asset = remap.GetValueOrDefault(s.asset, s.asset) } : s).ToArray() };
+                slots = settings.slots.Select(s => s?.asset != null ? s with { asset = remap.GetValueOrDefault(s.asset, s.asset) } : s).ToArray(),
+                variants = settings.variants?.Select(v => v.asset != null ? v with { asset = remap.GetValueOrDefault(v.asset, v.asset) } : v).ToArray(),
+                autoRules = settings.autoRules?.Select(r => r.asset != null ? r with { asset = remap.GetValueOrDefault(r.asset, r.asset) } : r).ToArray() };
             if (!images.TryGetValue(settings.source, out source)) throw new ArgumentException("@tilesetChooseImage");
         }
         else settings = new("template", "", []);
         var atlas = TilesetComposer.Compose(asset, color, settings, source, images);
-        settings = settings with { atlasHash = Convert.ToHexString(SHA256.HashData(atlas.Png)) };
+        var normalizedRules = settings.autoRules != null && settings.autoRules.Length == atlas.AutoRules.Count
+            ? settings.autoRules.Select((r, i) => r with { id = atlas.AutoRules[i].id, name = atlas.AutoRules[i].name }).ToArray()
+            : settings.autoRules;
+        settings = settings with { autoRules = normalizedRules, atlasHash = Convert.ToHexString(SHA256.HashData(atlas.Png)) };
         var next = JsonNode.Parse(Data.GetRawText())!;
         if (placedGroups != null) next["editorPaletteGroups"] = JsonSerializer.SerializeToNode(placedGroups);
         var material = next["materials"]!.AsArray().First(m => m!["id"]!.GetValue<string>() == id)!;
         material["name"] = name; material["color"] = color;
         if (string.IsNullOrWhiteSpace(material["themeId"]?.GetValue<string>())) material["themeId"] = id;
         material["sprites"] = JsonSerializer.SerializeToNode(atlas.Sprites, Json);
+        material["autoRules"] = JsonSerializer.SerializeToNode(atlas.AutoRules, Json);
         material["editorTileset"] = JsonSerializer.SerializeToNode(settings, Json);
         string serialized = next.ToJsonString();
         if (Utf8.GetByteCount(serialized) > MaximumCatalogBytes) throw new InvalidDataException("@tilesetCatalogFull");
         ValidateComplexity(ParseClone(serialized));
         files.PublishPalette(asset, atlas.Png, serialized, expected, additional);
-        Refresh();
+        Refresh(force: true);
     }
     private static void ValidateTileset(PaletteTileset settings)
     {
@@ -98,9 +104,36 @@ public sealed partial class Catalog
             || settings.slots.Length != (settings.mode == "template" ? 0 : settings.mode == "four" ? 8 : 51)
             || settings.source.Length > 1024 || settings.slots.Any(s => s != null && (s.x < 0 || s.y < 0 || s.x > 16384 || s.y > 16384 || s.asset?.Length > 1024)))
             throw new ArgumentException("@tilesetInvalidSettings");
+        if (settings.variants != null)
+        {
+            if (settings.variants.Length > 256 || settings.variants.Any(v => v == null || v.slot < 0 || v.slot >= settings.slots.Length
+                || v.x < 0 || v.y < 0 || v.x > 16384 || v.y > 16384 || v.weight < 1 || v.weight > 10000 || v.asset?.Length > 1024))
+                throw new ArgumentException("@tilesetInvalidSettings");
+        }
+        if (settings.autoRules != null)
+        {
+            var seenRuleIds = new HashSet<string>(StringComparer.Ordinal);
+            if (settings.autoRules.Length > 64 || settings.autoRules.Any(r =>
+            {
+                if (r == null || string.IsNullOrEmpty(r.pattern) || r.pattern.Length != 9
+                    || r.pattern.Any(c => c is not ('0' or '1' or '?' or '.')) || !float.IsFinite(r.chance) || r.chance < 0 || r.chance > 1
+                    || !float.IsFinite(r.alpha) || r.alpha < 0 || r.alpha > 1 || r.offsetX is < -2 or > 2 || r.offsetY is < -2 or > 2
+                    || r.x < 0 || r.y < 0 || r.x > 16384 || r.y > 16384 || r.asset?.Length > 1024)
+                    return true;
+                if (r.id != null && (r.id.Length > 64 || r.id.Any(char.IsControl))) return true;
+                if (r.name != null && (r.name.Length > 80 || r.name.Any(char.IsControl))) return true;
+                string trimmedId = (r.id ?? "").Trim();
+                if (trimmedId.Length > 0 && !seenRuleIds.Add(trimmedId)) return true;
+                return false;
+            }))
+                throw new ArgumentException("@tilesetInvalidSettings");
+        }
     }
     private static IEnumerable<string> Sources(PaletteTileset settings) => new[] { settings.source }
-        .Concat(settings.slots.Select(s => s?.asset).OfType<string>()).Where(s => s.Length > 0).Distinct(StringComparer.Ordinal);
+        .Concat(settings.slots.Select(s => s?.asset).OfType<string>())
+        .Concat((settings.variants ?? []).Select(v => v?.asset).OfType<string>())
+        .Concat((settings.autoRules ?? []).Select(r => r?.asset).OfType<string>())
+        .Where(s => s.Length > 0).Distinct(StringComparer.Ordinal);
 
     // Runs on the texture worker, never on pointer input. Atlas paths are unique per edit,
     // so an older worker cannot overwrite a newer palette's output.

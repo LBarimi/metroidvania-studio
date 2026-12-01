@@ -19,7 +19,7 @@ internal static class HeadlessGeneration
 
     internal static object Generate(Options options, WorkspaceFiles files, CancellationToken cancellation)
     {
-        options.Only("workspace", "map", "rooms", "seed", "tiles", "theme", "difficulty", "no-slopes", "chips", "exclude-chips", "colors", "name", "force", "expected-revision", "dry-run", "read-only");
+        options.Only("workspace", "map", "rooms", "seed", "tiles", "theme", "difficulty", "no-slopes", "no-backdrops", "chips", "exclude-chips", "colors", "name", "force", "expected-revision", "dry-run", "read-only");
         string path = options.Required("map");
         bool dryRun = options.Flag("dry-run");
         using var edit = files.BeginEdit(dryRun);
@@ -75,9 +75,11 @@ internal static class HeadlessGeneration
         bool tiles = options.Flag("tiles") || options.Value("theme") != null || options.Value("difficulty") != null;
         MapMinimapGenerator.Populate(doc, count, chips, colors, options.Value("colors") == null, seed, catalog.Materials,
             tiles, options.Value("theme") ?? "auto", options.Value("difficulty") ?? "progressive", !options.Flag("no-slopes"));
+        if (!options.Flag("no-backdrops"))
+            MapStylegroundPresets.PopulateForMap(doc, catalog.Materials);
         string json = MapDocumentStore.Serialize(doc);
         cancellation.ThrowIfCancellationRequested();
         string? revision = dryRun ? previous : files.Write(path, json, previous, !exists, cancellation);
-        return new { path, seed, roomCount = doc.rooms.Count, foregroundCells = doc.rooms.Sum(r => r.foreground.Count), dryRun, revision };
+        return new { path, seed, roomCount = doc.rooms.Count, foregroundCells = doc.rooms.Sum(r => r.foreground.Count), stylegroundCount = doc.stylegrounds.Count, dryRun, revision };
     }
 }

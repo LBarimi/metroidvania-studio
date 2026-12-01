@@ -75,6 +75,17 @@ internal sealed class HeadlessEditor(WorkspaceFiles files, EditorWorkspace edito
                 lock (editor.Gate) result = editor.State(false, true);
                 break;
             case "files": result = editor.Files.List(); break;
+            case "backdrops":
+                result = new
+                {
+                    assets = editor.Files.ListBackdropAssets(),
+                    presets = MapStylegroundPresets.All.Select(preset => new
+                    {
+                        id = preset.Id,
+                        layers = preset.Layers.Select(layer => new { layer.Name, layer = (int)layer.Layer, layer.Texture, layer.ScrollX, layer.ScrollY, layer.Alpha, layer.LoopX, layer.LoopY })
+                    })
+                };
+                break;
             case "inspect": result = AutomationEngine.Inspect(editor.Session.CurrentJson, cancellation); break;
             case "queryTiles": result = AutomationEngine.QueryTiles(editor.Session.CurrentJson, Text("roomId"), Text("layer"),
                 Int("x",0), Int("y",0), Int("width",1), Int("height",1), cancellation); break;

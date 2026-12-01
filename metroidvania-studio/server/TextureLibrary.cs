@@ -55,13 +55,23 @@ public static class TextureLibrary
 {
     public static void Prepare(ProjectFiles files, string studioRoot)
     {
+        var enumOptions = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
         string defaults = Path.Combine(studioRoot, "samples", "textures", "default");
-        if (Directory.Exists(defaults)) foreach (string source in Directory.EnumerateFiles(defaults, "*.png", SearchOption.AllDirectories))
-        {
-            if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0) continue;
-            string target = files.TextureDestination("Textures/default/" + Path.GetRelativePath(defaults, source).Replace('\\', '/'));
-            CopyNew(source, target);
-        }
+        if (Directory.Exists(defaults) && (File.GetAttributes(defaults) & FileAttributes.ReparsePoint) == 0)
+            foreach (string source in Directory.EnumerateFiles(defaults, "*.png", enumOptions))
+            {
+                if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0) continue;
+                string target = files.TextureDestination("Textures/default/" + Path.GetRelativePath(defaults, source).Replace('\\', '/'));
+                CopyNew(source, target);
+            }
+        string backgrounds = Path.Combine(studioRoot, "samples", "textures", "bg");
+        if (Directory.Exists(backgrounds) && (File.GetAttributes(backgrounds) & FileAttributes.ReparsePoint) == 0)
+            foreach (string source in Directory.EnumerateFiles(backgrounds, "*.png", enumOptions))
+            {
+                if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0) continue;
+                string target = files.TextureDestination("Textures/bg/" + Path.GetRelativePath(backgrounds, source).Replace('\\', '/'));
+                CopyNew(source, target);
+            }
         if (!File.Exists(files.CatalogWritePath)) return;
         var expected = ProjectFiles.Fingerprint(files.CatalogWritePath);
         if (!expected.HasValue || expected.Value.Length > Catalog.MaximumCatalogBytes) return;

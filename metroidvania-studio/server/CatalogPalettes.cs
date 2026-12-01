@@ -38,7 +38,7 @@ public sealed partial class Catalog
         string sourceAsset = files.NextPaletteAsset(asset[..(asset.LastIndexOf('/') + 1)], "source");
         byte[] sourcePng = TilesetComposer.Template("four", color);
         var settings = BundledTilesets.Four(sourceAsset);
-        PaletteAtlas.Result atlas = TilesetComposer.Compose(asset, color, settings, PngRaster.Decode(sourcePng));
+        var atlas = TilesetComposer.Compose(asset, color, settings, PngRaster.Decode(sourcePng));
         settings = settings with { atlasHash = Convert.ToHexString(SHA256.HashData(atlas.Png)) };
         var material = new MaterialData { id = id, name = name, color = color, themeId = id, sprites = atlas.Sprites };
         var nextNode = JsonNode.Parse(Data.GetRawText())!;

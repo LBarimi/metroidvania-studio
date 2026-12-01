@@ -9,7 +9,8 @@ public static partial class MapTilemapGenerator
 {
     /// <returns>Whether the requested ladder count fit every selected room.</returns>
     public static bool RandomizeSelected(MapDocument map, IReadOnlySet<string> selected,
-        IReadOnlyDictionary<string, TerrainTileSet> materials, int seed, int? ladderCount = null, bool? useSlopes = null)
+        IReadOnlyDictionary<string, TerrainTileSet> materials, int seed, int? ladderCount = null, bool? useSlopes = null,
+        bool generateBackgrounds = false)
     {
         if (ladderCount < 0) throw new ArgumentException("@roomRandomizeInvalidLadderCount");
         var targets = map.rooms.Where(room => selected.Contains(room.id)).ToArray();
@@ -64,6 +65,8 @@ public static partial class MapTilemapGenerator
         }
         // If any room cannot fit the request, use the generated layouts for the entire selection.
         foreach (var (room, foreground) in adjusted) room.foreground = foreground;
+        if (generateBackgrounds)
+            MapStylegroundPresets.ApplyForRooms(map, targets, materials);
         return fits;
     }
 

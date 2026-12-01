@@ -486,3 +486,26 @@ test('live job recovers a lost POST response with the same command and cancels a
   assert.equal(failed.json.error.code, 'uncertain_result');
   assert.equal(cancellation.clientId, submissions.at(-1).clientId);
 });
+
+test('headless generate and editor manage parallax backdrops and respect --no-backdrops', async t => {
+  const workspace = await fixture(t);
+  const withBg = await cli(workspace, ['generate', '--map', 'Maps/WithBg.map.json', '--rooms', '6', '--seed', '19', '--tiles']);
+  assert.equal(withBg.code, 0, withBg.out);
+  assert.ok(withBg.json.stylegroundCount > 0, 'generate attaches backdrops by default');
+  const noBg = await cli(workspace, ['generate', '--map', 'Maps/NoBg.map.json', '--rooms', '6', '--seed', '19', '--tiles', '--no-backdrops']);
+  assert.equal(noBg.code, 0, noBg.out);
+  assert.equal(noBg.json.stylegroundCount, 0, '--no-backdrops omits stylegrounds');
+  const commands = [
+    { action: 'backdrops' },
+    { action: 'open', path: 'NoBg.map.json' },
+    { action: 'roomSetBackground', preset: 'ancient-ruins' },
+    { action: 'inspect' },
+    { action: 'save' }
+  ];
+  await writeFile(join(workspace, 'bg.json'), JSON.stringify(commands));
+  const run = await headless(workspace, ['--commands', 'bg.json']);
+  assert.equal(run.code, 0, run.out);
+  assert.ok(run.rows[0].result.assets.length >= 19);
+  assert.equal(run.rows[0].result.presets.length, 5);
+  assert.equal(run.rows[3].result.stylegrounds.length, 4);
+});

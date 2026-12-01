@@ -260,9 +260,31 @@ Test("schema exposes every operation and bounded atomic request", () =>
 {
     var description = AutomationEngine.Describe();
     var operations = description.GetProperty("operations");
-    Check(operations.GetArrayLength() == 18 && description.GetProperty("requestSchema").GetProperty("additionalProperties").ValueKind == JsonValueKind.False);
+    Check(operations.GetArrayLength() == 22 && description.GetProperty("requestSchema").GetProperty("additionalProperties").ValueKind == JsonValueKind.False);
     foreach (JsonElement operation in operations.EnumerateArray())
         Check(operation.GetProperty("schema").GetProperty("properties").GetProperty("op").GetProperty("const").GetString() == operation.GetProperty("name").GetString());
+});
+Test("styleground operations add, update, delete, preset, and inspect cleanly", () =>
+{
+    var added = Apply(Doc(),
+        new { op = "styleground.add", id = "bg-1", name = "Sky", texture = "Textures/bg/grassland/01-sky.png", scrollX = 0.05, scrollY = 0.02, alpha = 0.9, loopX = true, loopY = false },
+        new { op = "styleground.update", stylegroundId = "bg-1", name = "Dawn Sky", alpha = 0.8, roomFilter = "room-a" });
+    var inspected = AutomationEngine.Inspect(added.DocumentJson).GetProperty("stylegrounds");
+    Check(inspected.GetArrayLength() == 1);
+    Check(inspected[0].GetProperty("name").GetString() == "Dawn Sky");
+    Check(inspected[0].GetProperty("properties").GetProperty("alpha").GetString() == "0.8");
+    Check(inspected[0].GetProperty("properties").GetProperty("roomFilter").GetString() == "room-a");
+    var preset = Apply(added.DocumentJson, new { op = "styleground.preset", preset = "volcanic", roomIds = new[] { "a" } });
+    Check(Read(preset).stylegrounds.Count == 4 && Read(preset).stylegrounds.All(s => s.texture.StartsWith("Textures/bg/volcanic/", StringComparison.Ordinal)));
+    var cleared = Apply(preset.DocumentJson, new { op = "styleground.preset", preset = "", roomIds = new[] { "a" } });
+    Check(Read(cleared).stylegrounds.Count == 0);
+    var deleted = Apply(added.DocumentJson, new { op = "styleground.delete", stylegroundId = "bg-1" });
+    Check(Read(deleted).stylegrounds.Count == 0);
+    Reject(() => Apply(Doc(), new { op = "styleground.add", texture = "Textures/../evil.png" }), "relative path");
+    Reject(() => Apply(Doc(), new { op = "styleground.add", texture = "C:evil.png" }), "relative path");
+    Reject(() => Apply(Doc(), new { op = "styleground.preset", roomIds = new[] { "a" } }), "Missing field");
+    var lockedDoc = MapDocumentStore.Serialize(new MapDocument { rooms = [new MapRoom { id = "a", name = "room-a", width = 16, height = 12, locked = true }] });
+    Reject(() => Apply(lockedDoc, new { op = "styleground.preset", preset = "volcanic", roomIds = new[] { "a" } }), "locked");
 });
 Test("operations and visited cell budgets reject oversized batches", () =>
 {

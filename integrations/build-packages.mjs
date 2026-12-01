@@ -27,10 +27,10 @@ export function zip(entries, { executables = new Set() } = {}) {
   const index=Buffer.concat(central),end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50);end.writeUInt16LE(entries.size,8);end.writeUInt16LE(entries.size,10);end.writeUInt32LE(index.length,12);end.writeUInt32LE(offset,16);return Buffer.concat([...chunks,index,end]);
 }
 export function packageEntries(engine) {
-  if(!['godot','ue4','ue5','sdl'].includes(engine))throw new Error('Unsupported integration.');
+  if(!['godot','ue4','ue5','sdl','gamemaker'].includes(engine))throw new Error('Unsupported integration.');
   const entries=new Map();
   const add=(destination,source)=>{if(entries.has(destination))throw new Error('Duplicate archive entry.');let bytes=readFileSync(path.join(root,source));
-    if(/\.(?:md|txt|json|cfg|gd|uid|cs|cpp|h|ps1|bat|sh|uplugin)$/.test(source)||source.endsWith('CMakeLists.txt')||['LICENSE','NOTICE'].includes(source)) {
+    if(/\.(?:md|txt|json|cfg|gd|gml|uid|cs|cpp|h|ps1|bat|sh|uplugin)$/.test(source)||source.endsWith('CMakeLists.txt')||['LICENSE','NOTICE'].includes(source)) {
       let text=bytes.toString('utf8').replaceAll('\r\n','\n');
       if(/\.(?:bat|ps1)$/.test(source))text=text.replaceAll('\n','\r\n');
       bytes=Buffer.from(text);
@@ -56,6 +56,8 @@ export function packageEntries(engine) {
     add('include/StudioDocument.h','integrations/shared/native/StudioDocument.h');
     for(const name of ['StudioTriggerEvent.generated.h','StudioTriggerManager.h'])add('include/'+name,'integrations/shared/native/'+name);
     for(const file of ['CMakeLists.txt','Build-Sdl.ps1','build.bat','run.bat','build.sh','run.sh','THIRD-PARTY-NOTICES.txt'])add(file,'integrations/sdl/'+file);
+  } else if(engine==='gamemaker') {
+    tree('integrations/gamemaker/scripts','scripts');
   } else for(const file of ['install.bat','Install-Integration.ps1','Resolve-UnrealEngine.ps1'])add(file,'integrations/shared/'+file);
   const sampleRoot=(engine==='ue4'||engine==='ue5')?'plugin/MetroidvaniaStudio/samples':'samples';tree('samples',sampleRoot);
   add(sampleRoot+'/maps/Coverage.json','integrations/shared/tests/fixtures/Coverage.json');
@@ -63,7 +65,7 @@ export function packageEntries(engine) {
   // Catalog paths are case-sensitive on supported Unix filesystems.
   const catalog=JSON.parse(entries.get(sampleRoot+'/catalog.json').toString('utf8').replace(/^\uFEFF/,''));
   const sampleFiles=new Map(files('samples').map(name=>[name.slice(8).toLowerCase(),name.slice(8)]));
-  for(const sprite of [...catalog.materials.flatMap(m=>m.sprites),...catalog.objects.map(o=>o.sprite).filter(Boolean)]) {
+  for(const sprite of [...catalog.materials.flatMap(m=>[...m.sprites,...(m.autoRules||[]).map(r=>r?.sprite).filter(Boolean)]),...catalog.objects.map(o=>o.sprite).filter(Boolean)]) {
     const actual=sampleFiles.get(sprite.asset.toLowerCase());if(!actual)throw new Error('Missing public sample texture.');sprite.asset=actual;
   }
   entries.set(sampleRoot+'/catalog.json',Buffer.from(JSON.stringify(catalog,null,2)+'\n'));
@@ -82,7 +84,7 @@ export function packageEntries(engine) {
   return entries;
 }
 export function buildPackages(output=path.join(root,'engine-packages'),check=false) {
-  for(const engine of ['godot','ue4','ue5','sdl']) {
+  for(const engine of ['godot','ue4','ue5','sdl','gamemaker']) {
     const entries=packageEntries(engine),bytes=zip(entries),filename=path.join(output,engine,'metroidvania-studio.zip');
     if(check) {if(!existsSync(filename)||!readFileSync(filename).equals(bytes))throw new Error('Stale engine package: '+engine);}
     else {mkdirSync(path.dirname(filename),{recursive:true});writeFileSync(filename,bytes);}

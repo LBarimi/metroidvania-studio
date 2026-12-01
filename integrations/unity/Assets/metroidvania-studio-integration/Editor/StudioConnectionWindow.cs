@@ -49,8 +49,9 @@ namespace MetroidvaniaStudio.Integration.Editor
                     int selected = Math.Max(0, rooms.FindIndex(room => room.id == selectedRoomId));
                     int next = EditorGUILayout.Popup(L("방", "Room"), selected, rooms.ConvertAll(room => room.name).ToArray());
                     if (rooms.Count > 0) { if (selectedRoomId != rooms[next].id) loaded = false; selectedRoomId = rooms[next].id; }
-                    if (GUILayout.Button(L("방 로드 / 다시 로드", "Load / Reload room"))) Run(() => Load(true));
-                    if (GUILayout.Button(L("생성한 방 제거", "Remove imported room"))) { StudioSceneImport.Remove(SceneManager.GetActiveScene()); loaded = false; }
+                    if (GUILayout.Button(L("방 로드 / 다시 로드", "Load / Reload room"))) Run(() => Load(true, false));
+                    if (GUILayout.Button(L("전체 월드 로드", "Load entire world"))) Run(() => Load(true, true));
+                    if (GUILayout.Button(L("생성한 방/월드 제거", "Remove imported room/world"))) { StudioSceneImport.Remove(SceneManager.GetActiveScene()); loaded = false; }
                     autoSync = EditorGUILayout.Toggle(L("웹 편집 자동 반영", "Follow web edits"), autoSync);
                     var profile = snapshot.camera; EditorGUILayout.LabelField($"PPU {profile.ppu}  |  {profile.referenceWidth} × {profile.referenceHeight}");
                 }
@@ -94,10 +95,12 @@ namespace MetroidvaniaStudio.Integration.Editor
                 snapshot = next;
                 if (!snapshot.document.rooms.Exists(room => room.id == selectedRoomId))
                 { if (updateRoom && loaded) StudioSceneImport.Remove(SceneManager.GetActiveScene(), false); selectedRoomId = snapshot.document.rooms.Count == 0 ? null : snapshot.document.rooms[0].id; loaded = false; }
-                if (updateRoom && changed && loaded) { try { await Load(false); } catch { snapshot = null; throw; } }
+                if (updateRoom && changed && loaded) { try { await Load(false, loadedWorld); } catch { snapshot = null; throw; } }
             }
         }
-        private async Task Load(bool recordUndo)
+        private bool loadedWorld;
+        private Task Load(bool recordUndo) => Load(recordUndo, false);
+        private async Task Load(bool recordUndo, bool wholeWorld)
         {
             if (snapshot == null) return;
             Scene scene = SceneManager.GetActiveScene();
@@ -116,13 +119,21 @@ namespace MetroidvaniaStudio.Integration.Editor
                 library = StudioResourceImport.Create(snapshot.catalog, snapshot.camera.ppu, textures); libraryToken = token;
             }
             lifetime.Token.ThrowIfCancellationRequested();
+            if (wholeWorld)
+            {
+                string nextWorldToken = StudioResourceImport.Hash(Encoding.UTF8.GetBytes("world:" + JsonUtility.ToJson(snapshot.document) + JsonUtility.ToJson(snapshot.camera) + libraryToken));
+                if (!recordUndo && loaded && loadedWorld && loadedToken == nextWorldToken) return;
+                StudioSceneImport.LoadWorld(snapshot.document, library, snapshot.camera, scene, recordUndo: recordUndo);
+                loaded = true; loadedWorld = true; loadedToken = nextWorldToken;
+                return;
+            }
             var room = snapshot.document.rooms.Find(value => value.id == selectedRoomId);
             if (room == null) return;
             var roomDocument = new MapDocument { formatVersion = snapshot.document.formatVersion, tileSize = snapshot.document.tileSize, name = snapshot.document.name,
                 rooms = new List<MapRoom> { room }, properties = snapshot.document.properties, layerGroups = snapshot.document.layerGroups, stylegrounds = snapshot.document.stylegrounds };
             string nextToken = StudioResourceImport.Hash(Encoding.UTF8.GetBytes(JsonUtility.ToJson(roomDocument) + JsonUtility.ToJson(snapshot.camera) + libraryToken));
-            if (!recordUndo && loaded && loadedToken == nextToken) return;
-            StudioSceneImport.Load(roomDocument, selectedRoomId, library, snapshot.camera, scene, recordUndo: recordUndo); loaded = true; loadedToken = nextToken;
+            if (!recordUndo && loaded && !loadedWorld && loadedToken == nextToken) return;
+            StudioSceneImport.Load(roomDocument, selectedRoomId, library, snapshot.camera, scene, recordUndo: recordUndo); loaded = true; loadedWorld = false; loadedToken = nextToken;
         }
         private void ImportFiles()
         {

@@ -32,6 +32,7 @@ Thumbs.db
 **/.local/
 
 /builds/
+/Production/
 /engine-packages/unity/builds/
 
 # Distributable engine packages are tracked in Git.

@@ -49,6 +49,10 @@ public sealed partial class Catalog
                 assets.Add(asset);
             if (settings.ValueKind == JsonValueKind.Object && settings.TryGetProperty("slots", out var slots) && slots.ValueKind == JsonValueKind.Array)
                 foreach (var slot in slots.EnumerateArray()) if (slot.ValueKind == JsonValueKind.Object) Add(slot);
+            if (settings.ValueKind == JsonValueKind.Object && settings.TryGetProperty("variants", out var variants) && variants.ValueKind == JsonValueKind.Array)
+                foreach (var variant in variants.EnumerateArray()) if (variant.ValueKind == JsonValueKind.Object) Add(variant);
+            if (settings.ValueKind == JsonValueKind.Object && settings.TryGetProperty("autoRules", out var rules) && rules.ValueKind == JsonValueKind.Array)
+                foreach (var rule in rules.EnumerateArray()) if (rule.ValueKind == JsonValueKind.Object) Add(rule);
         }
         foreach (var item in source.GetProperty("objects").EnumerateArray())
             if (item.TryGetProperty("sprite", out var sprite) && sprite.ValueKind == JsonValueKind.Object) Add(sprite);

@@ -94,12 +94,16 @@ public static partial class LuaScriptRunner
                         foreach (var item in objects.EnumerateArray())
                             if (item.TryGetProperty("objectId", out id)) ids.Add(id.GetString() ?? "");
                 }
+            if (document.TryGetProperty("stylegrounds", out var stylegrounds))
+                foreach (var style in stylegrounds.EnumerateArray())
+                    if (style.TryGetProperty("stylegroundId", out var id)) ids.Add(id.GetString() ?? "");
             var studio = new Table(script);
             studio.Set("api_version", DynValue.NewNumber(1));
             studio.Set("null", DynValue.NewTable(nullValue));
             studio.Set("log", Callback(args => { LogArguments(args); return DynValue.Nil; }));
             studio.Set("document", Callback(args => Snapshot(document)));
             studio.Set("rooms", Callback(args => Snapshot(document.GetProperty("rooms"))));
+            studio.Set("stylegrounds", Callback(args => Snapshot(document.GetProperty("stylegrounds"))));
             studio.Set("apply", Callback(args => Queue(null, args)));
             foreach (var group in new Dictionary<string, string[]>
             {
@@ -107,7 +111,8 @@ public static partial class LuaScriptRunner
                 ["minimap"] = ["place"],
                 ["tiles"] = ["paint", "erase", "rectangle", "fill"],
                 ["properties"] = ["set"], ["camera"] = ["set"],
-                ["object"] = ["add", "update", "delete"]
+                ["object"] = ["add", "update", "delete"],
+                ["styleground"] = ["add", "update", "delete", "preset"]
             })
             {
                 var table = new Table(script);
@@ -174,7 +179,7 @@ public static partial class LuaScriptRunner
             }
             else operation = data.GetValueOrDefault("op") as string ?? throw new LuaScriptException("Operation requires op.");
             string? createdId = null;
-            if (operation is "room.add" or "room.duplicate" or "minimap.place" or "object.add")
+            if (operation is "room.add" or "room.duplicate" or "minimap.place" or "object.add" or "styleground.add")
             {
                 if (!data.ContainsKey("id"))
                 {

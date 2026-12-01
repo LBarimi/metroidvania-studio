@@ -1,6 +1,65 @@
 export type TilesetMode = 'template' | 'four' | 'blob47';
 export interface TilesetSlot { x: number; y: number; asset?: string }
-export interface TilesetSettings { mode: TilesetMode; source: string; slots: (TilesetSlot | null)[] }
+export interface TilesetVariant { slot: number; x: number; y: number; weight: number; asset?: string }
+export interface TilesetAutoRule {
+  id: string;
+  name: string;
+  pattern: string;
+  chance: number;
+  offsetX: number;
+  offsetY: number;
+  alpha: number;
+  enabled: boolean;
+  x: number;
+  y: number;
+  asset?: string;
+}
+export interface TilesetSettings {
+  mode: TilesetMode;
+  source: string;
+  slots: (TilesetSlot | null)[];
+  variants?: TilesetVariant[];
+  autoRules?: TilesetAutoRule[];
+}
+export function cellHash(roomId: string, x: number, y: number, salt = 0): number {
+  let hash = 2166136261 >>> 0;
+  for (let i = 0; i < roomId.length; i++) {
+    hash ^= roomId.charCodeAt(i) & 0xff;
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  hash ^= Math.imul(x | 0, 73856093) >>> 0;
+  hash = Math.imul(hash, 16777619) >>> 0;
+  hash ^= Math.imul(y | 0, 19349663) >>> 0;
+  hash = Math.imul(hash, 16777619) >>> 0;
+  hash ^= Math.imul(salt | 0, 83492791) >>> 0;
+  hash = Math.imul(hash, 16777619) >>> 0;
+  return hash >>> 0;
+}
+export function pickWeightedIndex(hash: number, weights: number[]): number {
+  if (weights.length <= 1) return 0;
+  let total = 0;
+  for (let i = 0; i < weights.length; i++) total += weights[i] > 0 ? weights[i] : 1;
+  if (total <= 0) return 0;
+  const roll = hash % total;
+  let cursor = 0;
+  for (let i = 0; i < weights.length; i++) {
+    cursor += weights[i] > 0 ? weights[i] : 1;
+    if (roll < cursor) return i;
+  }
+  return weights.length - 1;
+}
+export function matchesAutoRulePattern(rawMask: number, pattern: string): boolean {
+  if (!pattern || pattern.length !== 9) return false;
+  const bits = [128, 1, 2, 64, -1, 4, 32, 16, 8];
+  for (let i = 0; i < 9; i++) {
+    const expected = pattern[i];
+    if (expected === '?' || expected === '.') continue;
+    const filled = bits[i] < 0 ? true : (rawMask & bits[i]) !== 0;
+    if (expected === '1' && !filled) return false;
+    if (expected === '0' && filled) return false;
+  }
+  return true;
+}
 export function normalizedMask(mask: number): number {
   if ((mask & 5) !== 5) mask &= ~2;
   if ((mask & 20) !== 20) mask &= ~8;
